@@ -1,0 +1,36 @@
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch, testTool } from '@leyyo/core/testing';
+import { scanners } from '@leyyo/scanner';
+import { EICAR, EICAR_THREAT, ScannerMemory, scannerSuite } from '@leyyo/scanner/testing';
+
+// The shared driver tests, run against the memory scanner (prv.6.8).
+scannerSuite({ attach: (name) => ScannerMemory.create(name).configure({}).attach() });
+
+describe('memory scanner', () => {
+  afterEach(() => {
+    scanners.$testReset();
+  });
+
+  test('[scanner-t14] takes options only, never a config source (dsr.6.1)', () => {
+    assert.equal(
+      testTool.codeOf(() =>
+        ScannerMemory.create('cfg').configure('leyyo.scanner.NoConfig').attach(),
+      ),
+      'leyyo.scanner.no-config',
+    );
+  });
+
+  test('[scanner-t15] finds the EICAR string inside other content and counts its scans', async () => {
+    const scanner = ScannerMemory.create('inside').configure({}).attach();
+    await scanner.connect();
+    const content = new TextEncoder().encode(`header\n${EICAR}\nfooter`);
+    testMatch.same(await scanner.scan(content), {
+      verdict: 'infected',
+      threats: [EICAR_THREAT],
+      engines: ['inside'],
+    });
+    assert.equal(scanner.native.scans, 1);
+    await scanner.close();
+  });
+});

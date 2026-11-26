@@ -1,0 +1,473 @@
+import {
+  BaseError,
+  connections,
+  DeveloperError,
+  networkErrors,
+  sourceHookTool,
+  sourceSettings,
+  type HookSet,
+  type SourceSettings,
+} from '@leyyo/core';
+import { scannerHooks, type ScannerHook } from './hooks.ts';
+import { scannerMetrics } from './metrics.ts';
+import { ScanTooLargeError } from './scan-too-large.error.ts';
+import { ScannerQuotaError } from './scanner-quota.error.ts';
+import { ScannerSystemError } from './scanner-system.error.ts';
+import { ScannerTimeoutError } from './scanner-timeout.error.ts';
+import { ScannerUnavailableError } from './scanner-unavailable.error.ts';
+import type { ScanFinding, ScanResult, ScanSource } from './types.ts';
+
+/** One of the error classes of the package. */
+export type ScannerErrorClass =
+  | typeof ScannerUnavailableError
+  | typeof ScannerTimeoutError
+  | typeof ScannerQuotaError
+  | typeof ScanTooLargeError
+  | typeof ScannerSystemError;
+
+/** The error classes of the package: the answers of a scanner, or its absence. */
+const OWN_CLASSES: readonly ScannerErrorClass[] = [
+  ScannerUnavailableError,
+  ScannerTimeoutError,
+  ScannerQuotaError,
+  ScanTooLargeError,
+  ScannerSystemError,
+];
+
+/** The name of a scanner connection created without one. */
+export const SCANNER_DEFAULT_NAME = 'main';
+
+/**
+ * The options every driver shares; a driver's options extend them. The timeout has a default of
+ * the driver (its README gives it): a generous ceiling that only stops waiting forever on a scanner
+ * that went silent, never one that cuts a normal scan short. `0` turns it off.
+ */
+export interface ScannerOptions {
+  /** How long the scanner may stay silent in a scan or a ping; the driver's default when missing. */
+  readonly timeoutMs?: number | undefined;
+}
+
+/**
+ * Where a connection takes its settings from, given by its setup: the options themselves, or the
+ * config section to read them from at bootstrap (`SourceSettings` of `@leyyo/core`).
+ */
+export type ScannerSettings<O extends object, C extends object> = SourceSettings<O, C>;
+
+/**
+ * What only the packages of leyyo use of a connection (`nam.1.6`).
+ * @internal
+ */
+export interface ScannerBaseLeyyo<O> {
+  /** The options of the connection, read from its config on the first call (after the load). */
+  options(): O;
+  /** What `.native(...)` gave the driver; `undefined` without it. */
+  readonly library: unknown;
+}
+
+/** The caller's stream failed while a driver read it; its error goes back as it is. */
+interface SourceFailure {
+  isFailed: boolean;
+  error: unknown;
+}
+
+const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+
+/**
+ * A named connection to a virus scanner (a clamd server, a scanning service). Drivers extend it
+ * with how they talk to their scanner (`open`, `shut`, `check`, `inspect`, `errorClassOf`); the
+ * base gives every driver the same setup, lifecycle, health check, metrics, error mapping and the
+ * one public operation, `scan`. The lifecycle opens it at bootstrap and closes it at shutdown.
+ *
+ * It fails closed: a scan that cannot end with a verdict of the scanner throws, it never answers
+ * `clean`.
+ */
+export abstract class ScannerBase<
+  N = unknown,
+  O extends ScannerOptions = ScannerOptions,
+  C extends object = O,
+> {
+  /**
+   * The setup of the connection `main`, configured: `{Driver}.configure({ ... })`. The steps after
+   * it (`.native(...)`, `.hook(...)`, `.optional()`) chain; `.attach()` is optional: it builds the
+   * connection there and returns it, else the connection is built when the application starts.
+   */
+  static configure<S extends { configure(value: never): S }>(
+    this: { create(name?: string): S },
+    value: Parameters<S['configure']>[0],
+  ): S {
+    return this.create().configure(value);
+  }
+
+  /** The setup of a connection with a name, configured next: `{Driver}.named('uploads').configure({ ... })`. */
+  static named<S extends { configure(value: never): S }>(
+    this: { create(name?: string): S },
+    name: string,
+  ): Pick<S, 'configure'> {
+    const setup = this.create(name);
+    return { configure: (value) => setup.configure(value) };
+  }
+
+  /** The name of the connection, unique among the scanner connections of the process. */
+  readonly name: string;
+  /** The driver, e.g. `clamav`. */
+  readonly tech: string;
+  private readonly _scannerSettings: ScannerSettings<O, C>;
+  private readonly _scannerLibrary: unknown;
+  /** The connection's own hooks, from `.hook(...)` of its setup. */
+  private readonly _scannerHooks: HookSet<ScannerHook> | undefined;
+  private _scannerResolved: O | undefined;
+  private _scannerLeyyo: ScannerBaseLeyyo<O> | undefined;
+  private _native: N | undefined;
+  /** The connect on its way: a second `connect` joins it, `close` waits for it. */
+  private _scannerConnecting: Promise<void> | undefined;
+  /** When the connection opened, epoch milliseconds, for the `closed` hook. */
+  private _scannerOpenedAt = 0;
+
+  /**
+   * Takes the driver, the name, where the settings come from, what `.native(...)` gave and the
+   * hooks `.hook(...)` gave.
+   * @throws {DeveloperError} `leyyo.scanner.invalid-name`.
+   */
+  protected constructor(
+    tech: string,
+    name: string | undefined,
+    settings: ScannerSettings<O, C>,
+    library?: unknown,
+    hooks?: HookSet<ScannerHook>,
+  ) {
+    const given = name ?? SCANNER_DEFAULT_NAME;
+    if (!NAME.test(given)) {
+      throw new DeveloperError(
+        'leyyo.scanner.invalid-name',
+        'A scanner connection name is kebab-case',
+        {
+          name: given,
+          hint: 'The name keys the connection in the pool, its config prefix and its metrics; it is lowercase kebab-case.',
+          fix: "Give a kebab-case name: ScannerClamav.named('uploads').configure({ ... }), or leave it out for 'main'.",
+        },
+      );
+    }
+    this.tech = tech;
+    this.name = given;
+    this._scannerSettings = settings;
+    this._scannerLibrary = library;
+    this._scannerHooks = hooks;
+  }
+
+  /**
+   * The view of the connection for the packages of leyyo.
+   * @internal
+   */
+  get $leyyo(): ScannerBaseLeyyo<O> {
+    this._scannerLeyyo ??= { options: () => this.resolved(), library: this._scannerLibrary };
+    return this._scannerLeyyo;
+  }
+
+  /**
+   * The client of the driver, for what Leyyo does not offer.
+   * @throws {DeveloperError} `leyyo.scanner.not-open` before `connect`.
+   */
+  get native(): N {
+    if (this._native === undefined) {
+      throw new DeveloperError(
+        'leyyo.scanner.not-open',
+        'The native client exists once the connection is open',
+        {
+          connection: this.name,
+          hint: 'The client of the driver is made when the connection opens: at bootstrap, or by connect().',
+          fix: 'Read native after the application started (in a handler or an @OnReady hook), or await connection.connect() first.',
+        },
+      );
+    }
+    return this._native;
+  }
+
+  /** Whether the connection is open. */
+  get isConnected(): boolean {
+    return this._native !== undefined;
+  }
+
+  /**
+   * Opens the connection; the lifecycle calls it at bootstrap, after the config is loaded. Does
+   * nothing when it is open; a call while one opens waits for that one.
+   * @throws {ScannerUnavailableError} and the other error classes, mapped from the driver's error.
+   */
+  async connect(): Promise<void> {
+    if (this._native !== undefined) {
+      return;
+    }
+    // A missing or wrong config is the config's error, never one of the scanner.
+    this.resolved();
+    // One open at a time: concurrent calls share it, so the driver never opens two clients.
+    const connecting = (this._scannerConnecting ??= this._scannerConnect());
+    try {
+      await connecting;
+    } finally {
+      if (this._scannerConnecting === connecting) {
+        this._scannerConnecting = undefined;
+      }
+    }
+  }
+
+  /** Opens the client and reports it; the work of one `connect`, however many wait for it. */
+  private async _scannerConnect(): Promise<void> {
+    try {
+      this._native = await this.open();
+    } catch (e) {
+      throw this.mapError(e, 'connect');
+    }
+    this._scannerOpenedAt = Date.now();
+    sourceHookTool.opened(scannerHooks, {
+      area: 'scanner',
+      tech: this.tech,
+      name: this.name,
+      driver: this,
+      settings: this._scannerSettings,
+      options: this.resolved(),
+      library: this._scannerLibrary,
+      own: this._scannerHooks,
+    });
+  }
+
+  /**
+   * Closes the connection; the lifecycle calls it at shutdown. Does nothing when it is closed. A
+   * connect on its way is waited for, and the client it opened is closed.
+   * @throws {ScannerSystemError} and the other error classes, mapped from the driver's error.
+   */
+  async close(): Promise<void> {
+    // A connect on its way ends first, so the client it opens is closed here, never left open.
+    await this._scannerConnecting?.catch(() => undefined);
+    const native = this._native;
+    if (native === undefined) {
+      return;
+    }
+    this._native = undefined;
+    try {
+      await this.shut(native);
+    } catch (e) {
+      throw this.mapError(e, 'close');
+    } finally {
+      sourceHookTool.closed(scannerHooks, {
+        area: 'scanner',
+        tech: this.tech,
+        name: this.name,
+        openedAt: this._scannerOpenedAt,
+        own: this._scannerHooks,
+      });
+    }
+  }
+
+  /**
+   * The health check: the driver's cheapest call that proves the scanner answers (clamd's `PING`).
+   * @throws {ScannerUnavailableError} when the connection is not open, and the other error
+   * classes, mapped from the driver's error.
+   */
+  async ping(): Promise<void> {
+    const connection = connections.find('scanner', this.name);
+    try {
+      const native = this.getOpenNative('ping');
+      try {
+        await this.check(native);
+      } catch (e) {
+        throw this.mapError(e, 'ping');
+      }
+      connection?.report();
+    } catch (e) {
+      this._report(connection, e);
+      throw e;
+    }
+  }
+
+  /**
+   * Scans the content: the bytes, or a stream of byte chunks read once to its end. Measured in
+   * `scannerMetrics` by its verdict, or `error`. It fails closed: every failure throws, so the
+   * content is never taken as clean without the scanner's verdict. An error of the caller's stream
+   * comes back as it is.
+   * @throws {DeveloperError} `leyyo.scanner.invalid-source`, `leyyo.scanner.invalid-chunk`.
+   * @throws {ScannerUnavailableError} when the connection is not open or the scanner cannot be
+   * reached, {ScanTooLargeError}, {ScannerTimeoutError}, {ScannerQuotaError},
+   * {ScannerSystemError}.
+   */
+  async scan(source: ScanSource): Promise<ScanResult> {
+    this._assertSource(source);
+    const connection = connections.find('scanner', this.name);
+    // A connection known to be down fails at once, without waiting for a network timeout.
+    connection?.assertUp();
+    const startedAt = performance.now();
+    const failure: SourceFailure = { isFailed: false, error: undefined };
+    try {
+      const native = this.getOpenNative('scan');
+      const content = source instanceof Uint8Array ? source : this._watch(source, failure);
+      let finding: ScanFinding;
+      try {
+        finding = await this.inspect(native, content);
+      } catch (e) {
+        throw failure.isFailed ? failure.error : this.mapError(e, 'scan');
+      }
+      const result = this._resultOf(finding);
+      scannerMetrics.measured(this.name, result.verdict, (performance.now() - startedAt) / 1000);
+      connection?.report();
+      return result;
+    } catch (e) {
+      this._report(connection, e);
+      scannerMetrics.measured(this.name, 'error', (performance.now() - startedAt) / 1000);
+      throw e;
+    }
+  }
+
+  /**
+   * Turns an error of the driver's library into an error class of the package, the original as its
+   * cause. An error of the platform comes back as it is.
+   */
+  mapError(e: unknown, op = 'native'): BaseError {
+    if (e instanceof BaseError) {
+      return e;
+    }
+    const cls = this.errorClassOf(e) ?? ScannerSystemError;
+    return cls.from(e, { connection: this.name, op });
+  }
+
+  /**
+   * The options, resolved once: those given in code, or the values of the config, read after the
+   * config is loaded. Drivers read them when they open, never in their constructor.
+   * @throws {ConfigLoadError}, {DeveloperError} `leyyo.scanner.wrong-config`.
+   */
+  protected resolved(): O {
+    if (this._scannerResolved === undefined) {
+      const read = sourceSettings.read(this._scannerSettings, { area: 'scanner', name: this.name });
+      this._scannerResolved = 'options' in read ? read.options : this.toOptions(read.config);
+    }
+    return this._scannerResolved;
+  }
+
+  /**
+   * The options of a config: the config itself by default, since the config class implements the
+   * options interface (`C` = `O`). A driver whose config differs (`dsr.3.5`) turns it here.
+   */
+  protected toOptions(values: C): O {
+    return values as unknown as O;
+  }
+
+  /** Whether `code` is one of Node's codes for a server that cannot be reached (`networkErrors`). */
+  protected isNetworkCode(code: unknown): boolean {
+    return typeof code === 'string' && networkErrors.codes.has(code);
+  }
+
+  /** What `.native(...)` gave the driver; `undefined` without it. */
+  protected get library(): unknown {
+    return this._scannerLibrary;
+  }
+
+  /**
+   * The native client of an open connection.
+   * @throws {ScannerUnavailableError} when the connection is not open.
+   */
+  protected getOpenNative(op: string): N {
+    if (this._native === undefined) {
+      throw new ScannerUnavailableError({ connection: this.name, op });
+    }
+    return this._native;
+  }
+
+  /** Creates the client of the driver and checks that the scanner answers; reads the options. */
+  protected abstract open(): Promise<N>;
+  /** Closes the client of the driver; scans on their way are given up. */
+  protected abstract shut(native: N): Promise<void>;
+  /** The cheapest call that proves the scanner answers, for `ping`. */
+  protected abstract check(native: N): Promise<void>;
+  /**
+   * Scans the content with the scanner and gives its verdict. A stream is read once; its chunks
+   * are `Uint8Array`s. Throws when the scanner gives no verdict, never answers `clean` then.
+   */
+  protected abstract inspect(native: N, source: ScanSource): Promise<ScanFinding>;
+  /** The error class of a library error; `undefined` for `ScannerSystemError`. */
+  protected abstract errorClassOf(e: unknown): ScannerErrorClass | undefined;
+
+  /**
+   * Tells the state of an optional connection the result of a failed call: only an error of the
+   * package's own classes, never one that reached it from elsewhere (the caller's stream), so a
+   * `ServiceUnavailableError` of another service never marks this connection down.
+   */
+  private _report(connection: { report(error?: unknown): void } | undefined, e: unknown): void {
+    if (OWN_CLASSES.some((c) => e instanceof c)) {
+      connection?.report(e);
+    }
+  }
+
+  /**
+   * The result of a driver's finding, for this connection. Fails closed: a verdict that is neither
+   * `clean` nor `infected` is an error, and threats under a `clean` verdict make it `infected`.
+   * @throws {ScannerSystemError} for an unknown verdict.
+   */
+  private _resultOf(finding: ScanFinding): ScanResult {
+    const threats = [...new Set(finding.threats)];
+    const verdict = finding.verdict as string;
+    if (verdict !== 'clean' && verdict !== 'infected') {
+      throw new ScannerSystemError({
+        connection: this.name,
+        op: 'scan',
+        reason: 'unknown-verdict',
+      });
+    }
+    return {
+      verdict: verdict === 'infected' || threats.length > 0 ? 'infected' : 'clean',
+      threats,
+      engines: [this.name],
+    };
+  }
+
+  /**
+   * Checks the content: bytes, or an async iterable of bytes.
+   * @throws {DeveloperError} `leyyo.scanner.invalid-source`.
+   */
+  private _assertSource(source: unknown): void {
+    const isIterable =
+      typeof source === 'object' &&
+      source !== null &&
+      typeof (source as Partial<AsyncIterable<unknown>>)[Symbol.asyncIterator] === 'function';
+    if (!(source instanceof Uint8Array) && !isIterable) {
+      throw new DeveloperError(
+        'leyyo.scanner.invalid-source',
+        'A scan takes bytes or an async iterable of bytes',
+        {
+          connection: this.name,
+          type: typeof source,
+          hint: 'A scanner reads the content as bytes: a Buffer or Uint8Array, or a stream of them.',
+          fix: 'Pass a Buffer, a Uint8Array or a Readable of bytes (fs.createReadStream(path)); encode a text first (Buffer.from(text)).',
+        },
+      );
+    }
+  }
+
+  /**
+   * The caller's stream as the driver reads it: each chunk checked, and an error of the stream
+   * kept, so `scan` gives it back as it is instead of mapping it to a scanner error.
+   * @yields {Uint8Array} the chunks of the stream, as they come.
+   */
+  private async *_watch(
+    source: AsyncIterable<Uint8Array>,
+    failure: SourceFailure,
+  ): AsyncGenerator<Uint8Array, void, undefined> {
+    try {
+      for await (const chunk of source as AsyncIterable<unknown>) {
+        if (!(chunk instanceof Uint8Array)) {
+          throw new DeveloperError(
+            'leyyo.scanner.invalid-chunk',
+            'A stream to scan gives byte chunks',
+            {
+              connection: this.name,
+              type: typeof chunk,
+              hint: 'A stream in text mode (an encoding set) gives strings; a scanner reads bytes.',
+              fix: 'Read the stream without an encoding (fs.createReadStream(path), no { encoding }), or pass Buffer.from(text).',
+            },
+          );
+        }
+        yield chunk;
+      }
+    } catch (e) {
+      failure.isFailed = true;
+      failure.error = e;
+      throw e;
+    }
+  }
+}
