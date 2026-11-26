@@ -87,6 +87,40 @@ if (result.verdict !== 'clean') {
 - Throttling of S3 and of the storage account is `ScannerQuotaError` (429), never a connection
   that is down. Tests: scanner-t62, scanner-t75.
 - The same shared suite as every driver, against MinIO and Azurite with the tag set by the test.
-- The verdict as an event (EventBridge, Event Grid) is not part of it yet (todo scanner-85).
+- The verdict as an event, with the threat names: see the next section.
 
 **scanner-u84** scanner-t59, scanner-t60, scanner-t61, scanner-t68, scanner-t72, scanner-t73, scanner-t74, scanner-t81
+
+## Verdicts pushed by the cloud (2026-11-26)
+
+**Situation.** Polling the tag of every upload costs a request per look and waits longer than it
+must; the cloud already pushes each verdict, with the names of the threats, to EventBridge or Event
+Grid. The team wants to act on it (quarantine, notify, mark the record) as it arrives, from the
+queue or the webhook it already runs.
+
+**In NestJS.** Each team writes a parser for the event, guesses which statuses are failures, and
+often answers a skipped scan with an exception, so the queue redelivers it forever.
+
+**What Leyyo offers.** `scanners.receive(event)` reads one event (an object or the JSON of an SQS
+body) with the connection whose service sent it, and hands the verdict to the listeners of
+`scanners.onVerdict`; the transport stays the application's.
+
+```ts
+scanners.onVerdict(async (v) => {
+  if (v.result?.verdict === 'clean') await uploads.release(v.object.key);
+  else await uploads.quarantine(v.object.key, v.result?.threats ?? [], v.error);
+});
+
+// An SQS consumer of the EventBridge rule; a failing listener rejects, so SQS delivers again.
+for (const message of messages) await scanners.receive(message.Body);
+```
+
+**What it brings.**
+
+- A scan without a verdict is a verdict with `error`, never clean and never an endless retry.
+  Tests: scanner-t87, scanner-t95, scanner-t100.
+- Events that are not verdicts are `undefined`; a malformed verdict event or a whole Event Grid
+  array is a developer error. Tests: scanner-t88, scanner-t96, scanner-t101.
+- Event Grid's webhook handshake in one call: `ScannerAzure.validationOf(body)`. Tests: scanner-t103.
+
+**scanner-u105** scanner-t86, scanner-t89, scanner-t90, scanner-t91, scanner-t93, scanner-t94, scanner-t95, scanner-t98, scanner-t99, scanner-t100

@@ -51,7 +51,7 @@ scanner has for a stored object.
   is `pending`, then answers what it has. Waiting with a time limit was chosen over an event-only
   API because a request that uploads a small file can wait a few seconds; a long wait belongs in a
   job of the application, which calls `scanObject` again or takes the verdict from the service's
-  event (a later step of the cloud drivers, todo scanner-85).
+  event (`verdictOf`, `scanners.receive`; "Verdicts as events" below).
 - **What a driver supports.** `inspect` (content) and `inspectObject` (objects) are both optional in
   `ScannerBase`; a driver implements one or both, `canScan` and `canScanObject` tell which, and a
   call of the other is the developer error `leyyo.scanner.unsupported`. ClamAV scans content only;
@@ -130,17 +130,54 @@ time limit (`timeoutMs`, a tuning field, `0` turns it off).
 - Index tags are not tamper-proof: whoever may write tags may write a clean verdict. Microsoft says
   so too; an application that needs more takes the alert or the Event Grid event.
 
-## Verdicts as events, later
+## Verdicts as events (2026-11-26, scanner-85)
 
-Both services also send the verdict as an event (EventBridge `GuardDuty Malware Protection Object
-Scan Result`, Event Grid `Microsoft.Security.MalwareScanningResult`), with the threat names the tags
-lack. Reading the tag needs only the storage's own client and fits `scanObject` as it is; an event
-needs a consumer (a queue, a webhook) and a place to keep verdicts until someone asks, which is a
-design of its own (todo scanner-85).
+Both services also send the verdict as an event, with the threat names the tags lack: GuardDuty an
+EventBridge event (`source` `aws.guardduty`, `detail-type` `GuardDuty Malware Protection Object Scan
+Result`), Defender an Event Grid event (`Microsoft.Security.MalwareScanningResult`, in the Event
+Grid or the CloudEvents schema). Leyyo parses and dispatches them; it has no transport and no
+store.
+
+- **One method per connection.** A driver implements `readEvent(event)` (optional, like
+  `inspect`); `canReadEvents` tells whether it does. `verdictOf(event)` takes one event as an
+  object or as its JSON (the body of an SQS message, of an HTTP request; parsed once) and answers
+  an `ObjectVerdict { object, engine, result? | error? }`, or `undefined` for anything that is not
+  the verdict event of its service, so a transport that carries other events too just skips them.
+- **A scan without a verdict is an answer, not a throw.** `UNSUPPORTED`, `ACCESS_DENIED`, `FAILED`,
+  `Not scanned`, `Error` and any unknown value give `error`: a `ScannerSystemError` with `op:
+'event'`, the service's value as `reason` and its explanation (`statusReasons`,
+  `notScannedReason`) as `detail`. Thrown, a queue would deliver the event again and again; it is
+  never clean either way. Events are never `pending`: they come when a scan ended.
+- **A malformed verdict event throws.** An event with the type of the verdict event but without
+  its object or its result is `DeveloperError` `leyyo.scanner.invalid-event`: an envelope left
+  around it or a transform of the rule, a mistake of the wiring, never clean. An array is
+  `leyyo.scanner.event-array`: an Event Grid delivery holds several events, and silently answering
+  `undefined` for it would drop all of them; the route loops over it.
+- **The pool dispatches.** `scanners.receive(event)` asks the connections that read events in the
+  order they were attached (the first that knows the event wins), then awaits every listener of
+  `scanners.onVerdict(listener)`, one after the other; a listener that fails makes `receive`
+  reject, so the transport retries (listeners must be idempotent). No connection that reads events
+  is `leyyo.scanner.none-for-events`.
+- **Why no transport and no store.** The ways to get the events are many (SQS, a Lambda target,
+  an HTTP route behind API Gateway, Event Grid webhooks with Entra ID, Service Bus, Event Hubs) and
+  each belongs to the application's own stack (its queue library, its HTTP server, its auth). A
+  store of verdicts would need a database the scanner does not own and a policy of how long to
+  keep them. The application wires the transport in a few lines (the READMEs of the drivers show
+  SQS and an Event Grid route) and keeps the verdicts where its uploads live. Event Grid's
+  subscription handshake is the one piece of a route that is the same everywhere, so
+  `ScannerAzure.validationOf(body)` gives its answer.
+- **Fields.** GuardDuty: `detail.s3ObjectDetails` (`bucketName`, `objectKey`, `versionId`),
+  `detail.scanResultDetails` (`scanResultStatus`, `threats[].name`, `statusReasons`), from
+  https://docs.aws.amazon.com/guardduty/latest/ug/monitor-with-eventbridge-s3-malware-protection.html.
+  Defender: `data.blobUri` (container, key and `versionid`; Azurite's URLs carry the account first),
+  `data.scanResultType`, `data.scanResultDetails.malwareNamesFound` / `notScannedReason`, from
+  https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-storage-configure-malware-scan;
+  the CloudEvents form (`type` for `eventType`) from
+  https://learn.microsoft.com/en-us/azure/event-grid/cloud-event-schema.
 
 ## Metrics and health
 
-`scanner_scans_total{connection, result}` (`clean`, `infected`, `error`) and
+`scanner_scans_total{connection, result}` (`clean`, `infected`, `pending`, `error`) and
 `scanner_scan_duration_seconds{connection}` through `metricFactory`; a non-critical check
 `scanner-<name>` (`ping()`) through `healthChecks`. Threat names and content never go into labels,
 logs or errors.

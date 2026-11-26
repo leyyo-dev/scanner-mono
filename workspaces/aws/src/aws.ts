@@ -8,6 +8,7 @@ import { DeveloperError, type HookSet } from '@leyyo/core';
 import { awsCredentials } from '@leyyo/cloud-aws';
 import {
   ScannerBase,
+  type EventFinding,
   ScannerQuotaError,
   ScannerSetup,
   ScannerSystemError,
@@ -57,6 +58,16 @@ const FINDINGS: Readonly<Record<string, ScanFinding>> = {
   THREATS_FOUND: { verdict: 'infected', threats: [] },
 };
 
+/**
+ * The EventBridge event of a scan result of GuardDuty Malware Protection for S3: `source`
+ * `aws.guardduty`, `detail-type` `GuardDuty Malware Protection Object Scan Result`, the object in
+ * `detail.s3ObjectDetails` (`bucketName`, `objectKey`, `versionId`) and the result in
+ * `detail.scanResultDetails` (`scanResultStatus`, `threats[].name`)
+ * (https://docs.aws.amazon.com/guardduty/latest/ug/monitor-with-eventbridge-s3-malware-protection.html).
+ */
+const EVENT_SOURCE = 'aws.guardduty';
+const EVENT_TYPE = 'GuardDuty Malware Protection Object Scan Result';
+
 /** Error names of S3 and of the SDK with a class of their own; the rest is `ScannerSystemError`. */
 const NAMES: Readonly<Record<string, ScannerErrorClass>> = {
   // Throttling of S3 (and the S3-compatible storages): busy, never down (dsr.10.2).
@@ -93,8 +104,9 @@ const MISSING = new Set(['NoSuchKey', 'NoSuchVersion', 'NotFound']);
  * `NO_THREATS_FOUND` is clean, `THREATS_FOUND` infected (the tag names no threat), no tag yet
  * `pending`; `UNSUPPORTED`, `ACCESS_DENIED`, `FAILED` and any other value are `ScannerSystemError`
  * with the value as `reason`, and a missing object is `ScannerSystemError` with `object-not-found`.
- * Opening and the health check ask S3 for the watched bucket (`HeadBucket`). It fails closed: no
- * failure gives `clean`.
+ * Opening and the health check ask S3 for the watched bucket (`HeadBucket`). It also reads
+ * GuardDuty's EventBridge event of a scan result (`verdictOf`, `scanners.receive`), with the threat
+ * names the tag lacks. It fails closed: no failure gives `clean`.
  */
 export class ScannerAws extends ScannerBase<S3Client, ScannerAwsOptions> {
   /** The setup of an AWS scanner connection. */
@@ -211,6 +223,55 @@ export class ScannerAws extends ScannerBase<S3Client, ScannerAwsOptions> {
     return finding;
   }
 
+  /**
+   * GuardDuty's EventBridge event of a scan result (`EVENT_TYPE`), as it reaches the application
+   * (an SQS message body, a Lambda event, an HTTP target): the object of `detail.s3ObjectDetails`,
+   * `NO_THREATS_FOUND` clean, `THREATS_FOUND` infected with the names of `threats` (GuardDuty
+   * reports the first threat it found), any other status a failure with the status as reason and
+   * the skip reasons (`statusReasons`) as detail.
+   */
+  protected override readEvent(event: object): EventFinding | undefined {
+    const e = event as { source?: unknown; 'detail-type'?: unknown; detail?: unknown };
+    if (e.source !== EVENT_SOURCE || e['detail-type'] !== EVENT_TYPE) {
+      return undefined;
+    }
+    const detail = this._recordOf(e.detail);
+    const where = this._recordOf(detail['s3ObjectDetails']);
+    const result = this._recordOf(detail['scanResultDetails']);
+    const bucket = where['bucketName'];
+    const key = where['objectKey'];
+    const version = where['versionId'];
+    const status = result['scanResultStatus'];
+    if (typeof bucket !== 'string' || bucket === '') {
+      return { invalid: 'detail.s3ObjectDetails.bucketName' };
+    }
+    if (typeof key !== 'string' || key === '') {
+      return { invalid: 'detail.s3ObjectDetails.objectKey' };
+    }
+    if (typeof status !== 'string' || status === '') {
+      return { invalid: 'detail.scanResultDetails.scanResultStatus' };
+    }
+    const object: ScanObject = {
+      bucket,
+      key,
+      ...(typeof version === 'string' && version !== '' ? { version } : {}),
+    };
+    const finding = FINDINGS[status];
+    if (finding === undefined) {
+      const reasons = result['statusReasons'];
+      const detailText = Array.isArray(reasons)
+        ? reasons.filter((r): r is string => typeof r === 'string').join(', ')
+        : '';
+      return { object, failure: status, ...(detailText === '' ? {} : { detail: detailText }) };
+    }
+    const threats = Array.isArray(result['threats'])
+      ? result['threats']
+          .map((t) => this._recordOf(t)['name'])
+          .filter((n): n is string => typeof n === 'string' && n !== '')
+      : [];
+    return { object, finding: { verdict: finding.verdict, threats } };
+  }
+
   /** Throttling, timeouts and a storage that cannot be reached; the rest is `ScannerSystemError`. */
   protected errorClassOf(e: unknown): ScannerErrorClass | undefined {
     const name = this._fieldOf(e, 'name');
@@ -275,6 +336,13 @@ export class ScannerAws extends ScannerBase<S3Client, ScannerAwsOptions> {
   private _bounded<T>(call: (options: { abortSignal?: AbortSignal }) => Promise<T>): Promise<T> {
     const ms = this._timeoutOf();
     return ms === 0 ? call({}) : call({ abortSignal: AbortSignal.timeout(ms) });
+  }
+
+  /** A plain object's fields; an empty record for anything else. */
+  private _recordOf(value: unknown): Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
   }
 
   /** A field of an error object; `undefined` for anything else. */

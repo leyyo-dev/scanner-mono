@@ -22,7 +22,8 @@ export interface ScannerAzureConf extends ScannerOptions, AzureCredentialsOption
   readonly container: string;
   /**
    * The connection string of the account (`DefaultEndpointsProtocol=...;AccountName=...;AccountKey=...`,
-   * one with a SAS, or Azurite's `UseDevelopmentStorage=true`). It wins over `url`.
+   * one with a SAS, or Azurite's `UseDevelopmentStorage=true`). With it, `url`, `credential` and the
+   * Entra ID options stay empty: two ways to the account are a `DeveloperError` at open.
    */
   readonly connectionString?: string | undefined;
   /**

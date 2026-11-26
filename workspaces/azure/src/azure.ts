@@ -7,6 +7,7 @@ import { DeveloperError, type HookSet } from '@leyyo/core';
 import { azureCredentials } from '@leyyo/cloud-azure';
 import {
   ScannerBase,
+  type EventFinding,
   ScannerQuotaError,
   ScannerSetup,
   ScannerSystemError,
@@ -57,6 +58,26 @@ const FINDINGS: Readonly<Record<string, ScanFinding>> = {
   malicious: { verdict: 'infected', threats: [] },
 };
 
+/**
+ * The Event Grid event of a malware scanning result of Defender for Storage:
+ * `Microsoft.Security.MalwareScanningResult` (its `eventType` in the Event Grid schema, its `type`
+ * in the CloudEvents schema), with `data.blobUri`, `data.scanResultType` and
+ * `data.scanResultDetails.malwareNamesFound` / `notScannedReason`
+ * (https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-storage-configure-malware-scan;
+ * the CloudEvents form: https://learn.microsoft.com/en-us/azure/event-grid/cloud-event-schema).
+ */
+const EVENT_TYPE = 'Microsoft.Security.MalwareScanningResult';
+
+/**
+ * The event Event Grid sends to a webhook when a subscription is made, in the Event Grid schema
+ * (https://learn.microsoft.com/en-us/azure/event-grid/end-point-validation-event-grid-events-schema).
+ */
+const VALIDATION_TYPE = 'Microsoft.EventGrid.SubscriptionValidationEvent';
+
+/** Hosts whose blob URLs carry the account as their first path segment (Azurite, an IP). */
+const PATH_STYLE_HOST =
+  /^(localhost|127\.0\.0\.1|\[::1\]|\d+\.\d+\.\d+\.\d+|host\.docker\.internal)$/;
+
 /** Error codes of the Blob service and names of the libraries with a class of their own. */
 const NAMES: Readonly<Record<string, ScannerErrorClass>> = {
   ServerBusy: ScannerQuotaError, // the throttling of the storage account: busy, never down
@@ -86,13 +107,45 @@ const MISSING = new Set(['BlobNotFound', 'ContainerNotFound']);
  * infected (the tag names no threat), no tag yet `pending`; any other value (`Error`,
  * `Not scanned`, ...) is `ScannerSystemError` with the value as `reason`, and a missing blob is
  * `ScannerSystemError` with `object-not-found`. Opening and the health check ask whether the
- * watched container exists. It fails closed: no failure gives `clean`.
+ * watched container exists. It also reads Defender's Event Grid event of a scan result
+ * (`verdictOf`, `scanners.receive`), with the threat names the tag lacks; `validationOf` answers
+ * the subscription validation of an Event Grid webhook. It fails closed: no failure gives `clean`.
  */
 export class ScannerAzure extends ScannerBase<
   BlobServiceClient,
   ScannerAzureOptions,
   ScannerAzureConf
 > {
+  /**
+   * The answer to Event Grid's subscription validation (`Microsoft.EventGrid.SubscriptionValidationEvent`,
+   * Event Grid schema): `{ validationResponse: data.validationCode }`, which the application's
+   * route sends back with 200 before any event arrives; `undefined` for any other body. Takes the
+   * body as Event Grid sends it (an array of events, or its JSON), or one event. The CloudEvents
+   * schema validates with an HTTP `OPTIONS` request instead (`WebHook-Allowed-Origin`), which the
+   * route answers itself.
+   */
+  static validationOf(body: unknown): { validationResponse: string } | undefined {
+    let given: unknown = body;
+    if (typeof given === 'string') {
+      try {
+        given = JSON.parse(given) as unknown;
+      } catch {
+        return undefined;
+      }
+    }
+    for (const event of Array.isArray(given) ? given : [given]) {
+      const e = (typeof event === 'object' && event !== null ? event : {}) as {
+        eventType?: unknown;
+        data?: { validationCode?: unknown } | null;
+      };
+      const code = e.data?.validationCode;
+      if (e.eventType === VALIDATION_TYPE && typeof code === 'string' && code !== '') {
+        return { validationResponse: code };
+      }
+    }
+    return undefined;
+  }
+
   /** The setup of an Azure scanner connection. */
   static create(name?: string): ScannerAzureSetup {
     return new ScannerAzureSetup(
@@ -173,6 +226,50 @@ export class ScannerAzure extends ScannerBase<
       throw e;
     }
     return this._findingOf(tags[SCANNER_AZURE_RESULT_TAG]);
+  }
+
+  /**
+   * Defender's Event Grid event of a scan result (`EVENT_TYPE`), one event, in the Event Grid or the
+   * CloudEvents schema: the container, the blob and its version (`versionid`) of `data.blobUri`,
+   * `No threats found` clean, `Malicious` infected with `malwareNamesFound`, any other result a
+   * failure with the result as reason and `notScannedReason` as detail. Results compared without
+   * case.
+   */
+  protected override readEvent(event: object): EventFinding | undefined {
+    const e = event as {
+      eventType?: unknown;
+      type?: unknown;
+      specversion?: unknown;
+      data?: unknown;
+    };
+    const type = e.specversion === undefined ? e.eventType : e.type;
+    if (type !== EVENT_TYPE) {
+      return undefined;
+    }
+    const data = this._recordOf(e.data);
+    const object = this._objectOf(data['blobUri']);
+    if (object === undefined) {
+      return { invalid: 'data.blobUri' };
+    }
+    const result = data['scanResultType'];
+    if (typeof result !== 'string' || result.trim() === '') {
+      return { invalid: 'data.scanResultType' };
+    }
+    const details = this._recordOf(data['scanResultDetails']);
+    const finding = FINDINGS[result.trim().toLowerCase()];
+    if (finding === undefined) {
+      const reason = details['notScannedReason'];
+      return {
+        object,
+        failure: result,
+        ...(typeof reason === 'string' && reason !== '' ? { detail: reason } : {}),
+      };
+    }
+    const names = details['malwareNamesFound'];
+    const threats = Array.isArray(names)
+      ? names.filter((n): n is string => typeof n === 'string' && n !== '')
+      : [];
+    return { object, finding: { verdict: finding.verdict, threats } };
   }
 
   /** Throttling, timeouts and an account that cannot be reached; the rest is `ScannerSystemError`. */
@@ -268,10 +365,12 @@ export class ScannerAzure extends ScannerBase<
     const options = this.resolved();
     const { connectionString, url, credential } = options;
     const hasConnection = connectionString !== undefined && connectionString !== '';
+    const hasUrl = url !== undefined && url !== '';
     const given = [
       credential === undefined ? undefined : 'credential',
       hasConnection ? 'connectionString' : undefined,
-      !hasConnection && url !== undefined && this._hasSas(url) ? 'sas' : undefined,
+      // A url with a SAS is a way of its own; next to a connection string any url is a second one.
+      hasUrl && (hasConnection || this._hasSas(url)) ? 'url' : undefined,
       azureCredentials.hasSource(options) ? 'entra-id' : undefined,
     ].filter((i) => i !== undefined);
     if (given.length > 1) {
@@ -281,8 +380,8 @@ export class ScannerAzure extends ScannerBase<
         {
           connection: this.name,
           given,
-          hint: 'The Blob client authenticates one way: a credential of the code, a connection string, a SAS in the URL or the Entra ID options; with more it would be unclear which one the calls use.',
-          fix: `Keep one on the "${this.name}" connection: credential in .configure(...), SCANNER_AZURE_CONNECTION_STRING, a SCANNER_AZURE_URL with a SAS, or the Entra ID options (SCANNER_AZURE_CLIENT_SECRET, _CLIENT_CERTIFICATE_PATH, _FEDERATED_TOKEN_FILE, _MANAGED_IDENTITY_CLIENT_ID).`,
+          hint: 'The Blob client reaches the account one way: a connection string, or a URL with a SAS, with a credential of the code or with the Entra ID options; with more it would be unclear which one the calls use.',
+          fix: `Keep one on the "${this.name}" connection: SCANNER_AZURE_CONNECTION_STRING alone, or SCANNER_AZURE_URL with a SAS, with credential in .configure(...), or with the Entra ID options (SCANNER_AZURE_CLIENT_SECRET, _CLIENT_CERTIFICATE_PATH, _FEDERATED_TOKEN_FILE, _MANAGED_IDENTITY_CLIENT_ID).`,
         },
       );
     }
@@ -301,6 +400,49 @@ export class ScannerAzure extends ScannerBase<
       );
     }
     return { url, credential };
+  }
+
+  /**
+   * The object of a blob URL: `https://<account>.blob.core.windows.net/<container>/<key>`, the
+   * account as the first path segment on Azurite and other hosts given by address; the version of
+   * `versionid`. `undefined` for a URL without a container and a key.
+   */
+  private _objectOf(blobUri: unknown): ScanObject | undefined {
+    if (typeof blobUri !== 'string') {
+      return undefined;
+    }
+    let url: URL;
+    try {
+      url = new URL(blobUri);
+    } catch {
+      return undefined;
+    }
+    const segments = url.pathname.split('/').slice(1);
+    if (PATH_STYLE_HOST.test(url.hostname)) {
+      segments.shift();
+    }
+    const [container, ...rest] = segments;
+    const key = rest.join('/');
+    if (container === undefined || container === '' || key === '') {
+      return undefined;
+    }
+    const version = url.searchParams.get('versionid') ?? url.searchParams.get('versionId');
+    try {
+      return {
+        bucket: decodeURIComponent(container),
+        key: decodeURIComponent(key),
+        ...(version === null || version === '' ? {} : { version }),
+      };
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** A plain object's fields; an empty record for anything else. */
+  private _recordOf(value: unknown): Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
   }
 
   /** Whether a URL carries a SAS (its `sig` parameter). */

@@ -1,3 +1,4 @@
+import type { BaseError } from '@leyyo/core';
 import type { ScanVerdict } from './scan-verdict.ts';
 
 /**
@@ -53,4 +54,33 @@ export interface ScanFinding {
   readonly verdict: ScanVerdict;
   /** The threats the driver named; at least one when infected. */
   readonly threats: readonly string[];
+}
+
+/**
+ * What a driver read from an event of its scanning service (`readEvent`): the object with the
+ * finding, the object with the reason its scan ended without a verdict (`UNSUPPORTED`, `Not
+ * scanned`, ...), or, for an event of the service that lacks what a verdict needs, the field that
+ * is missing (`invalid`).
+ */
+export type EventFinding =
+  | { readonly object: ScanObject; readonly finding: ScanFinding }
+  | { readonly object: ScanObject; readonly failure: string; readonly detail?: string | undefined }
+  | { readonly invalid: string };
+
+/**
+ * The verdict of a stored object that a scanning service sent as an event (`verdictOf`,
+ * `scanners.receive`). Exactly one of `result` and `error`: `result` when the scan ended with a
+ * verdict (its `threats` are the names the event gives), `error` (a `ScannerSystemError` with the
+ * service's `reason`) when the scan ended without one. Never `pending`: an event comes when a scan
+ * ended.
+ */
+export interface ObjectVerdict {
+  /** The object the verdict is of, as the event names it. */
+  readonly object: ScanObject;
+  /** The name of the connection that read the event. */
+  readonly engine: string;
+  /** The verdict, when the scan ended with one. */
+  readonly result?: ScanResult | undefined;
+  /** Why the scan ended without a verdict; never clean. */
+  readonly error?: BaseError | undefined;
 }

@@ -16,7 +16,10 @@ import { ScannerQuotaError } from './scanner-quota.error.ts';
 import { ScannerSystemError } from './scanner-system.error.ts';
 import { ScannerTimeoutError } from './scanner-timeout.error.ts';
 import { ScannerUnavailableError } from './scanner-unavailable.error.ts';
+import { scannerEventTool } from './event.ts';
 import type {
+  EventFinding,
+  ObjectVerdict,
   ScanFinding,
   ScanObject,
   ScanObjectOptions,
@@ -70,6 +73,9 @@ export interface ScannerBaseLeyyo<O> {
   /** What `.native(...)` gave the driver; `undefined` without it. */
   readonly library: unknown;
 }
+
+/** The public method of each operation, for the messages of `leyyo.scanner.unsupported`. */
+const METHODS = { scan: 'scan', 'scan-object': 'scanObject', event: 'verdictOf' } as const;
 
 /** How long `scanObject` waits between two looks by default. */
 const POLL_MS = 1000;
@@ -206,6 +212,11 @@ export abstract class ScannerBase<
   /** Whether the driver gives the verdict of a stored object (`scanObject`): it implements `inspectObject`. */
   get canScanObject(): boolean {
     return this.inspectObject !== undefined;
+  }
+
+  /** Whether the driver reads the verdict events of its scanning service (`verdictOf`): it implements `readEvent`. */
+  get canReadEvents(): boolean {
+    return this.readEvent !== undefined;
   }
 
   /**
@@ -378,6 +389,73 @@ export abstract class ScannerBase<
   }
 
   /**
+   * The verdict of a stored object in an event of the scanning service (GuardDuty's EventBridge
+   * event, Defender's Event Grid event), as the application's transport received it: the event as
+   * an object, or as a JSON string (the body of an SQS message or of an HTTP request), one event at
+   * a time. `undefined` for anything that is not the verdict event of this driver's service, so a
+   * transport that carries other events too asks each connection in turn (`scanners.receive`).
+   *
+   * A scan that ended without a verdict (`UNSUPPORTED`, `ACCESS_DENIED`, `FAILED`, `Not scanned`,
+   * `Error`) is a verdict with `error`, a `ScannerSystemError` with the service's `reason`, not a
+   * throw: such an event is answered, never retried. Nothing is sent and nothing is measured; the
+   * event is only read.
+   * @throws {DeveloperError} `leyyo.scanner.unsupported` for a driver without events,
+   * `leyyo.scanner.event-array` for an array (an Event Grid delivery holds several events: pass them
+   * one by one), `leyyo.scanner.invalid-event` for an event of the service without the object or
+   * the result.
+   * @throws {ScannerSystemError} `unknown-verdict` for a finding the driver should not give.
+   */
+  verdictOf(event: unknown): ObjectVerdict | undefined {
+    this._assertSupported('event', this.canReadEvents);
+    const given = scannerEventTool.parse(event);
+    if (Array.isArray(given)) {
+      throw new DeveloperError('leyyo.scanner.event-array', 'A scanner reads one event at a time', {
+        connection: this.name,
+        count: given.length,
+        hint: 'An Event Grid delivery (and a batch of other transports) holds an array of events; each of them is a verdict of its own.',
+        fix: 'Loop over the array and pass each event: for (const e of events) await scanners.receive(e).',
+      });
+    }
+    if (typeof given !== 'object' || given === null || this.readEvent === undefined) {
+      return undefined;
+    }
+    const read: EventFinding | undefined = this.readEvent(given);
+    if (read === undefined) {
+      return undefined;
+    }
+    if ('invalid' in read || !this._isObject(read.object)) {
+      throw new DeveloperError(
+        'leyyo.scanner.invalid-event',
+        `An event of the scanning service of ${this.tech} lacks what a verdict needs`,
+        {
+          connection: this.name,
+          tech: this.tech,
+          field: 'invalid' in read ? read.invalid : 'object',
+          hint: "The event has the type of the service's verdict event but not its object or its result; it may have been changed on its way (an envelope left around it, a transform of the rule).",
+          fix: 'Pass the event as the service sent it: the body of the SQS message (message.Body), one event of the Event Grid array, with no transform of the EventBridge rule.',
+        },
+      );
+    }
+    if ('failure' in read) {
+      return {
+        object: read.object,
+        engine: this.name,
+        error: new ScannerSystemError({
+          connection: this.name,
+          op: 'event',
+          reason: read.failure,
+          ...(read.detail === undefined ? {} : { detail: read.detail }),
+        }),
+      };
+    }
+    return {
+      object: read.object,
+      engine: this.name,
+      result: this._resultOf(read.finding, 'event'),
+    };
+  }
+
+  /**
    * Turns an error of the driver's library into an error class of the package, the original as its
    * cause. An error of the platform comes back as it is.
    */
@@ -449,6 +527,15 @@ export abstract class ScannerBase<
    * driver of a scanning service implements it (`canScanObject`).
    */
   protected inspectObject?(native: N, object: ScanObject): Promise<ScanFinding>;
+  /**
+   * Reads a verdict event of the driver's scanning service, given as an object (the base parses a
+   * JSON string): `undefined` for an event that is not its verdict event, else the object with the
+   * finding (`clean` or `infected`, with the threat names of the event), the reason the scan ended
+   * without a verdict (`failure`), or the missing field of a malformed one (`invalid`). It never
+   * throws for what it finds in the event, and never answers `clean` for a scan without a verdict.
+   * A driver of a service that sends its verdicts implements it (`canReadEvents`).
+   */
+  protected readEvent?(event: object): EventFinding | undefined;
   /** The error class of a library error; `undefined` for `ScannerSystemError`. */
   protected abstract errorClassOf(e: unknown): ScannerErrorClass | undefined;
 
@@ -469,7 +556,7 @@ export abstract class ScannerBase<
    * under any other verdict make it `infected`.
    * @throws {ScannerSystemError} for a verdict the operation cannot give.
    */
-  private _resultOf(finding: ScanFinding, op: 'scan' | 'scan-object'): ScanResult {
+  private _resultOf(finding: ScanFinding, op: 'scan' | 'scan-object' | 'event'): ScanResult {
     const threats = [...new Set(finding.threats)];
     const verdict = finding.verdict as string;
     const isKnown =
@@ -501,18 +588,28 @@ export abstract class ScannerBase<
   }
 
   /** The developer error of an operation the driver does not implement. */
-  private _unsupported(op: 'scan' | 'scan-object'): DeveloperError {
-    const other = op === 'scan' ? 'scanObject' : 'scan';
+  private _unsupported(op: 'scan' | 'scan-object' | 'event'): DeveloperError {
+    const method = METHODS[op];
     return new DeveloperError(
       'leyyo.scanner.unsupported',
-      `Scanner ${this.tech} does not support ${op === 'scan' ? 'scan' : 'scanObject'}`,
+      `Scanner ${this.tech} does not support ${method}`,
       {
         connection: this.name,
         tech: this.tech,
         op,
-        hint: 'A driver scans content (scan), gives the verdict of an object a scanning service watches (scanObject), or both; canScan and canScanObject tell which.',
-        fix: `Call ${other} of this connection, or use a driver that supports the operation; scanners.scan and scanners.scanObject pick the connections that support it.`,
+        hint: 'A driver scans content (scan), gives the verdict of an object a scanning service watches (scanObject), reads the verdict events of that service (verdictOf), or several of them; canScan, canScanObject and canReadEvents tell which.',
+        fix: `Use a driver that supports ${method}; scanners.scan, scanners.scanObject and scanners.receive pick the connections that support it.`,
       },
+    );
+  }
+
+  /** Whether a driver's object has a bucket and a key, texts that are not empty. */
+  private _isObject(object: ScanObject): boolean {
+    const isText = (v: unknown): boolean => typeof v === 'string' && v.length > 0;
+    return (
+      isText(object.bucket) &&
+      isText(object.key) &&
+      (object.version === undefined || isText(object.version))
     );
   }
 
@@ -520,7 +617,7 @@ export abstract class ScannerBase<
    * Checks that the driver supports an operation.
    * @throws {DeveloperError} `leyyo.scanner.unsupported`.
    */
-  private _assertSupported(op: 'scan' | 'scan-object', isSupported: boolean): void {
+  private _assertSupported(op: 'scan' | 'scan-object' | 'event', isSupported: boolean): void {
     if (!isSupported) {
       throw this._unsupported(op);
     }

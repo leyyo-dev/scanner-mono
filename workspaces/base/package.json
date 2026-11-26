@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/scanner",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "The base of the Leyyo virus scanners: scan results, the pool that merges them, setup, lifecycle, health, metrics, errors, the IsVirusFree validator and a memory scanner",
   "keywords": [
     "leyyo",

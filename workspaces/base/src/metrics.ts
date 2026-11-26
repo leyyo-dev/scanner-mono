@@ -41,7 +41,7 @@ class ScannerMetricsImpl implements ScannerMetrics {
     this._metrics ??= {
       scans: metricFactory.createCounter({
         name: 'scanner_scans_total',
-        help: 'Scans of a scanner connection, by how they ended (clean, infected, error)',
+        help: 'Scans of a scanner connection, by how they ended (clean, infected, pending, error)',
         labelNames: ['connection', 'result'],
       }),
       duration: metricFactory.createHistogram({

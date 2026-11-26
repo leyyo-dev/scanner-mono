@@ -1,7 +1,17 @@
 import { DeveloperError, type HookTransport, type HookAddOptions, testResets } from '@leyyo/core';
 import { SCANNER_DEFAULT_NAME, type ScannerBase } from './base.ts';
 import { scannerHooks, type ScannerHook } from './hooks.ts';
-import type { ScanObject, ScanObjectOptions, ScanResult, ScanSource } from './types.ts';
+import { scannerEventTool } from './event.ts';
+import type {
+  ObjectVerdict,
+  ScanObject,
+  ScanObjectOptions,
+  ScanResult,
+  ScanSource,
+} from './types.ts';
+
+/** A listener of `scanners.onVerdict`: gets every verdict `scanners.receive` read. */
+export type ScannerVerdictListener = (verdict: ObjectVerdict) => void | Promise<void>;
 
 /**
  * A class of scanner connections, abstract ones included. Only its prototype and name are needed,
@@ -53,6 +63,25 @@ export interface ScannerPool {
    */
   scanObject(object: ScanObject, options?: ScanObjectOptions): Promise<ScanResult>;
   /**
+   * Reads one event of a scanning service, as the application's transport received it (an
+   * EventBridge event from SQS, an Event Grid event from an HTTP route; an object or a JSON
+   * string): asks the connections that read events (`canReadEvents`), in the order they were
+   * attached, and the first that knows it gives the verdict (`ScannerBase.verdictOf`). Then it
+   * awaits every listener of `onVerdict`, one after the other in the order they were added, and
+   * answers the verdict; `undefined` (and no listener called) when no connection knows the event.
+   * A listener that fails makes it reject with that error, so the transport delivers the event
+   * again; the listeners before it ran, and run again then. Leyyo has no transport and keeps no
+   * verdict: the application consumes the queue or serves the route and calls `receive`.
+   * @throws {DeveloperError} `leyyo.scanner.none-attached`, `leyyo.scanner.none-for-events` when no
+   * connection reads events, and the errors of `ScannerBase.verdictOf`.
+   */
+  receive(event: unknown): Promise<ObjectVerdict | undefined>;
+  /**
+   * Adds a listener of the verdicts `receive` reads: `clean` or `infected` with the threat names,
+   * or the `error` of a scan without a verdict. Gives the function that removes it.
+   */
+  onVerdict(listener: ScannerVerdictListener): () => void;
+  /**
    * Attaches a hook (`docs/hooks.md` of leyyo/common-mono): a `ScannerHook`, or a transport whose
    * `send` takes `scanner.opened` and `scanner.closed`. Every hook gets every event; secrets of
    * the driver's config go out as digests made with `options.digestKey`, else they are left out.
@@ -63,7 +92,7 @@ export interface ScannerPool {
    * `leyyo.core.pool.attach-from-package`.
    */
   hook(hook: ScannerHook | HookTransport, options?: HookAddOptions): void;
-  /** Only for tests: forgets every connection, setup and hook without closing them. */
+  /** Only for tests: forgets every connection, setup, hook and verdict listener without closing them. */
   $testReset(): void;
   /**
    * Members only leyyo packages use.
@@ -101,6 +130,7 @@ class ScannerPoolImpl implements ScannerPool {
   private _view: ScannerPoolLeyyo | undefined;
   private readonly _connections = new Map<string, ScannerBase>();
   private readonly _pending = new Set<object>();
+  private readonly _listeners = new Set<ScannerVerdictListener>();
 
   /**
    * Members only leyyo packages use.
@@ -187,6 +217,35 @@ class ScannerPoolImpl implements ScannerPool {
     return this._merge(await Promise.all(list.map((c) => c.scanObject(object, options))));
   }
 
+  async receive(event: unknown): Promise<ObjectVerdict | undefined> {
+    const list = this._readers();
+    // Parsed once for every connection that is asked.
+    const given = scannerEventTool.parse(event);
+    let verdict: ObjectVerdict | undefined;
+    for (const connection of list) {
+      verdict = connection.verdictOf(given);
+      if (verdict !== undefined) {
+        break;
+      }
+    }
+    if (verdict === undefined) {
+      return undefined;
+    }
+    for (const listener of [...this._listeners]) {
+      await listener(verdict);
+    }
+    return verdict;
+  }
+
+  onVerdict(listener: ScannerVerdictListener): () => void {
+    // A wrapper of its own, so the same function added twice runs twice and is removed once.
+    const own: ScannerVerdictListener = (v) => listener(v);
+    this._listeners.add(own);
+    return () => {
+      this._listeners.delete(own);
+    };
+  }
+
   hook(hook: ScannerHook | HookTransport, options?: HookAddOptions): void {
     scannerHooks.add(hook, options);
   }
@@ -194,6 +253,7 @@ class ScannerPoolImpl implements ScannerPool {
   $testReset(): void {
     this._connections.clear();
     this._pending.clear();
+    this._listeners.clear();
     scannerHooks.$testReset();
   }
 
@@ -203,32 +263,73 @@ class ScannerPoolImpl implements ScannerPool {
    * `leyyo.scanner.none-for-objects`.
    */
   private _able(what: 'content' | 'objects', isAble: (c: ScannerBase) => boolean): ScannerBase[] {
-    const all = this.list();
-    if (all.length === 0) {
-      throw new DeveloperError('leyyo.scanner.none-attached', 'No scanner connection is attached', {
-        hint: 'scanners.scan and scanners.scanObject ask the attached scanners; without one nothing would be scanned, and nothing is ever taken as clean.',
-        fix: 'Set up a scanner in the application: ScannerClamav.configure(SCANNER_CLAMAV_CONFIG); in tests, ScannerMemory.create().configure({}) of @leyyo/scanner/testing.',
-      });
-    }
+    const all = this._attached();
     const able = all.filter(isAble);
+    if (able.length > 0) {
+      return able;
+    }
+    const connections = this._names(all);
+    if (what === 'content') {
+      throw new DeveloperError(
+        'leyyo.scanner.none-for-content',
+        'No attached scanner connection scans content',
+        {
+          connections,
+          hint: 'The attached scanners only give the verdicts of stored objects (scanObject); none takes content.',
+          fix: 'Attach a scanner that scans content (ScannerClamav), or call scanners.scanObject with the object.',
+        },
+      );
+    }
+    throw new DeveloperError(
+      'leyyo.scanner.none-for-objects',
+      'No attached scanner connection scans objects',
+      {
+        connections,
+        hint: 'The attached scanners only scan content (scan); none gives the verdict of a stored object.',
+        fix: 'Attach a scanner of a scanning service (a cloud driver), or read the object and call scanners.scan with its content.',
+      },
+    );
+  }
+
+  /**
+   * The connections that read events, in the order they were attached.
+   * @throws {DeveloperError} `leyyo.scanner.none-attached`, `leyyo.scanner.none-for-events`.
+   */
+  private _readers(): ScannerBase[] {
+    const all = this._attached();
+    const able = all.filter((c) => c.canReadEvents);
     if (able.length === 0) {
       throw new DeveloperError(
-        what === 'content' ? 'leyyo.scanner.none-for-content' : 'leyyo.scanner.none-for-objects',
-        `No attached scanner connection scans ${what}`,
+        'leyyo.scanner.none-for-events',
+        'No attached scanner connection reads the events of a scanning service',
         {
-          connections: all.map((c) => `${c.name} (${c.tech})`).join(', '),
-          hint:
-            what === 'content'
-              ? 'The attached scanners only give the verdicts of stored objects (scanObject); none takes content.'
-              : 'The attached scanners only scan content (scan); none gives the verdict of a stored object.',
-          fix:
-            what === 'content'
-              ? 'Attach a scanner that scans content (ScannerClamav), or call scanners.scanObject with the object.'
-              : 'Attach a scanner of a scanning service (a cloud driver), or read the object and call scanners.scan with its content.',
+          connections: this._names(all),
+          hint: 'scanners.receive asks the connections of scanning services that send their verdicts as events (the AWS and Azure drivers); none is attached.',
+          fix: 'Attach the driver of the service that sends the events: ScannerAws.configure(SCANNER_AWS_CONFIG) for GuardDuty, ScannerAzure.configure(SCANNER_AZURE_CONFIG) for Defender.',
         },
       );
     }
     return able;
+  }
+
+  /**
+   * Every connection, at least one.
+   * @throws {DeveloperError} `leyyo.scanner.none-attached`.
+   */
+  private _attached(): ScannerBase[] {
+    const all = this.list();
+    if (all.length === 0) {
+      throw new DeveloperError('leyyo.scanner.none-attached', 'No scanner connection is attached', {
+        hint: 'scanners.scan, scanners.scanObject and scanners.receive ask the attached scanners; without one nothing would be scanned, and nothing is ever taken as clean.',
+        fix: 'Set up a scanner in the application: ScannerClamav.configure(SCANNER_CLAMAV_CONFIG); in tests, ScannerMemory.create().configure({}) of @leyyo/scanner/testing.',
+      });
+    }
+    return all;
+  }
+
+  /** The connections for a message: `name (tech)`, joined. */
+  private _names(all: readonly ScannerBase[]): string {
+    return all.map((c) => `${c.name} (${c.tech})`).join(', ');
   }
 
   /** One result of several: `infected` over `pending` over `clean`, threats and engines of all. */

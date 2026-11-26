@@ -15,6 +15,8 @@ export { ScannerSystemError } from './scanner-system.error.ts';
 export { ScannerTimeoutError } from './scanner-timeout.error.ts';
 export { ScannerUnavailableError } from './scanner-unavailable.error.ts';
 export type {
+  EventFinding,
+  ObjectVerdict,
   ScanFinding,
   ScanObject,
   ScanObjectOptions,
@@ -26,6 +28,11 @@ export { ScannerHost } from './host.ts';
 export type { ScannerHook } from './hooks.ts';
 export { InjectScanner } from './inject.ts';
 export { scannerMetrics, type ScannerMetrics, type ScanOutcome } from './metrics.ts';
-export { scanners, type ScannerBaseClass, type ScannerPool } from './pool.ts';
+export {
+  scanners,
+  type ScannerBaseClass,
+  type ScannerPool,
+  type ScannerVerdictListener,
+} from './pool.ts';
 export { ScannerSetup, type ScannerFactory, type ScannerSetupLeyyo } from './setup.ts';
 export { IsVirusFree } from './rules.ts';

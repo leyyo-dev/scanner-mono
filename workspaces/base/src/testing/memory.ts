@@ -2,6 +2,7 @@ import type { HookSet } from '@leyyo/core';
 import {
   ScannerBase,
   ScannerSetup,
+  type EventFinding,
   type ScanFinding,
   type ScanObject,
   type ScannerErrorClass,
@@ -26,6 +27,26 @@ export const EICAR_THREAT = 'Eicar-Test-Signature';
 
 const SIGNATURE = Buffer.from(EICAR, 'latin1');
 
+/** The `type` of the verdict events `ScannerMemory` reads (`ScannerMemoryEvent`). */
+export const SCANNER_MEMORY_EVENT = 'leyyo.scanner.memory.verdict';
+
+/**
+ * A verdict event of the memory scanner, standing in for the events of a scanning service in tests
+ * of code that receives them (`scanners.receive`): `{ type: SCANNER_MEMORY_EVENT, bucket, key,
+ * verdict: 'infected', threats: ['Eicar-Test-Signature'] }`, or `failure` instead of `verdict` for a
+ * scan that ended without one. As an object or as its JSON. An event without `bucket` or `key`, or
+ * with neither a known `verdict` nor a `failure`, is malformed (`leyyo.scanner.invalid-event`).
+ */
+export interface ScannerMemoryEvent {
+  readonly type: typeof SCANNER_MEMORY_EVENT;
+  readonly bucket: string;
+  readonly key: string;
+  readonly version?: string | undefined;
+  readonly verdict?: 'clean' | 'infected' | undefined;
+  readonly threats?: readonly string[] | undefined;
+  readonly failure?: string | undefined;
+}
+
 /** What a memory scanner counted: the `native` of `ScannerMemory`. */
 export interface ScannerMemoryStats {
   /** How many scans it ran. */
@@ -44,7 +65,8 @@ export class ScannerMemorySetup extends ScannerSetup<ScannerMemory, ScannerOptio
  *
  * It also stands in for a scanning service (`scanObject`): `putObject` stores an object (scanned at
  * once, or `pending` until `finishObject`); an object it was never given is `pending`, as a service
- * has no verdict for an object it has not seen.
+ * has no verdict for an object it has not seen. It reads verdict events of its own shape too
+ * (`ScannerMemoryEvent`), so the pool's `receive` can be tested without a cloud.
  */
 export class ScannerMemory extends ScannerBase<ScannerMemoryStats> {
   private readonly _stats: ScannerMemoryStats = { scans: 0 };
@@ -125,6 +147,31 @@ export class ScannerMemory extends ScannerBase<ScannerMemoryStats> {
         ? { verdict: 'infected', threats: [EICAR_THREAT] }
         : { verdict: 'clean', threats: [] },
     );
+  }
+
+  protected override readEvent(event: object): EventFinding | undefined {
+    const e = event as Partial<Record<keyof ScannerMemoryEvent, unknown>>;
+    if (e.type !== SCANNER_MEMORY_EVENT) {
+      return undefined;
+    }
+    if (typeof e.bucket !== 'string' || typeof e.key !== 'string') {
+      return { invalid: typeof e.bucket === 'string' ? 'key' : 'bucket' };
+    }
+    const object: ScanObject = {
+      bucket: e.bucket,
+      key: e.key,
+      ...(typeof e.version === 'string' ? { version: e.version } : {}),
+    };
+    if (typeof e.failure === 'string') {
+      return { object, failure: e.failure };
+    }
+    if (e.verdict !== 'clean' && e.verdict !== 'infected') {
+      return { invalid: 'verdict' };
+    }
+    const threats = Array.isArray(e.threats)
+      ? e.threats.filter((t): t is string => typeof t === 'string')
+      : [];
+    return { object, finding: { verdict: e.verdict, threats } };
   }
 
   protected errorClassOf(): ScannerErrorClass | undefined {
