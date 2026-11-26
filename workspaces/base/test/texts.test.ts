@@ -27,7 +27,12 @@ describe('en texts', () => {
     for (const cls of classes) {
       assert.equal(typeof errors[cls.name], 'string', cls.name);
     }
-    const rules = ['IsVirusFree', 'IsVirusFree#infected', 'IsVirusFree#not-scanned'];
+    const rules = [
+      'IsVirusFree',
+      'IsVirusFree#infected',
+      'IsVirusFree#pending',
+      'IsVirusFree#not-scanned',
+    ];
     testMatch.same(Object.keys(errors).sort(), [...classes.map((c) => c.name), ...rules].sort());
   });
 

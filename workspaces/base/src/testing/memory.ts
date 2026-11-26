@@ -3,6 +3,7 @@ import {
   ScannerBase,
   ScannerSetup,
   type ScanFinding,
+  type ScanObject,
   type ScannerErrorClass,
   type ScannerHook,
   type ScannerOptions,
@@ -40,9 +41,15 @@ export class ScannerMemorySetup extends ScannerSetup<ScannerMemory, ScannerOptio
  * (`EICAR`): content that holds it anywhere, also across the chunks of a stream, is `infected` with
  * the threat `Eicar-Test-Signature`; anything else is `clean`. It has no config: `.configure(...)`
  * takes only options (`dsr.6.1`).
+ *
+ * It also stands in for a scanning service (`scanObject`): `putObject` stores an object (scanned at
+ * once, or `pending` until `finishObject`); an object it was never given is `pending`, as a service
+ * has no verdict for an object it has not seen.
  */
 export class ScannerMemory extends ScannerBase<ScannerMemoryStats> {
   private readonly _stats: ScannerMemoryStats = { scans: 0 };
+  /** The stored objects by `bucket`, `key` and `version`, and whether their scan has ended. */
+  private readonly _objects = new Map<string, { content: Uint8Array; isPending: boolean }>();
 
   /** The setup of a memory scanner. */
   static create(name?: string): ScannerMemorySetup {
@@ -73,7 +80,10 @@ export class ScannerMemory extends ScannerBase<ScannerMemoryStats> {
     return Promise.resolve();
   }
 
-  protected async inspect(native: ScannerMemoryStats, source: ScanSource): Promise<ScanFinding> {
+  protected override async inspect(
+    native: ScannerMemoryStats,
+    source: ScanSource,
+  ): Promise<ScanFinding> {
     native.scans++;
     const isInfected =
       source instanceof Uint8Array ? this._holds(source) : await this._streamHolds(source);
@@ -82,8 +92,48 @@ export class ScannerMemory extends ScannerBase<ScannerMemoryStats> {
       : { verdict: 'clean', threats: [] };
   }
 
+  /**
+   * Stores an object, as a storage that a scanning service watches would hold it: its verdict is
+   * read from the content at once, or `pending` until `finishObject` with `isPending`.
+   */
+  putObject(object: ScanObject, content: Uint8Array, options: { isPending?: boolean } = {}): void {
+    this._objects.set(this._keyOf(object), {
+      content,
+      isPending: options.isPending === true,
+    });
+  }
+
+  /** Ends the scan of a stored object that was put with `isPending`. */
+  finishObject(object: ScanObject): void {
+    const stored = this._objects.get(this._keyOf(object));
+    if (stored !== undefined) {
+      stored.isPending = false;
+    }
+  }
+
+  protected override inspectObject(
+    native: ScannerMemoryStats,
+    object: ScanObject,
+  ): Promise<ScanFinding> {
+    native.scans++;
+    const stored = this._objects.get(this._keyOf(object));
+    if (stored === undefined || stored.isPending) {
+      return Promise.resolve({ verdict: 'pending', threats: [] });
+    }
+    return Promise.resolve(
+      this._holds(stored.content)
+        ? { verdict: 'infected', threats: [EICAR_THREAT] }
+        : { verdict: 'clean', threats: [] },
+    );
+  }
+
   protected errorClassOf(): ScannerErrorClass | undefined {
     return undefined;
+  }
+
+  /** The key of an object in the store. */
+  private _keyOf(object: ScanObject): string {
+    return JSON.stringify([object.bucket, object.key, object.version ?? null]);
   }
 
   /** Whether the bytes hold the EICAR test string. */

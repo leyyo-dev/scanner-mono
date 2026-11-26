@@ -16,7 +16,9 @@ in `workspaces/base`; every driver is `@leyyo/scanner-{role}` in `workspaces/{ro
   packages never depend on `@leyyo/app-infra`.
 - `@leyyo/scanner` is a peer dependency of every driver (a `^` range of its version), linked with
   `"*"` as a dev dependency.
-- A driver installs its library alone and re-exports it. The ClamAV driver uses only Node.js
+- A driver installs its library alone and re-exports it (`s3` of `@leyyo/scanner-aws`, `azure` and
+  `azureIdentity` of `@leyyo/scanner-azure`); the cloud drivers take their credentials from
+  `@leyyo/cloud-aws` / `@leyyo/cloud-azure`, peer dependencies as in leyyo/bucket-mono. The ClamAV driver uses only Node.js
   (`node:net`): clamd's protocol is small and stable, so it installs nothing.
 - Scanners are data sources (the leyyo `dsr` rule): a driver `Scanner{Driver}` extends
   `ScannerBase`, its setup `ScannerSetup` (`.configure(...)`, `.native(...)`, `.hook(...)`,
@@ -66,10 +68,15 @@ package's `src/namespace.ts` (`leyyo.scanner`, `leyyo.scanner.clamav`), never ty
 - The memory scanner of `@leyyo/scanner/testing` (`ScannerMemory`, `prv.6.8`) runs the shared
   suite (`scannerSuite`) always. A driver runs it against its scanner when its own keys are set
   (`dsr.7.1`) and is skipped otherwise; each also has tests without a server. ClamAV's unit tests
-  run against a fake clamd made with `net.createServer` in the test.
-  | Keys                                         | Local container                  |
-  | -------------------------------------------- | -------------------------------- |
-  | `SCANNER_CLAMAV_HOST`, `SCANNER_CLAMAV_PORT` | `my-clamav` (ClamAV 1.5, `3310`) |
+  run against a fake clamd made with `net.createServer` in the test; the AWS and Azure unit tests
+  against a fake `send` / `getTags` of their SDK.
+  | Keys                                                                                                                             | Local container                  |
+  | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+  | `SCANNER_CLAMAV_HOST`, `SCANNER_CLAMAV_PORT`                                                                                     | `my-clamav` (ClamAV 1.5, `3310`) |
+  | `SCANNER_AWS_BUCKET`, `SCANNER_AWS_ENDPOINT`, `SCANNER_AWS_REGION`, `SCANNER_AWS_ACCESS_KEY_ID`, `SCANNER_AWS_SECRET_ACCESS_KEY` | `my-minio` (`9000`)              |
+  | `SCANNER_AZURE_CONNECTION_STRING`, `SCANNER_AZURE_CONTAINER`                                                                     | `my-azurite` (`10000`)           |
+- The cloud drivers have no scanning service locally: their server tests write the object and then
+  the tag GuardDuty or Defender would write (MinIO keeps object tags, Azurite blob index tags).
 - The EICAR test string is built from two parts in the sources, so a scanner on the developer's
   machine never reports a source file.
 

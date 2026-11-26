@@ -8,6 +8,7 @@ import {
   type HookSet,
   type SourceSettings,
 } from '@leyyo/core';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { scannerHooks, type ScannerHook } from './hooks.ts';
 import { scannerMetrics } from './metrics.ts';
 import { ScanTooLargeError } from './scan-too-large.error.ts';
@@ -15,7 +16,13 @@ import { ScannerQuotaError } from './scanner-quota.error.ts';
 import { ScannerSystemError } from './scanner-system.error.ts';
 import { ScannerTimeoutError } from './scanner-timeout.error.ts';
 import { ScannerUnavailableError } from './scanner-unavailable.error.ts';
-import type { ScanFinding, ScanResult, ScanSource } from './types.ts';
+import type {
+  ScanFinding,
+  ScanObject,
+  ScanObjectOptions,
+  ScanResult,
+  ScanSource,
+} from './types.ts';
 
 /** One of the error classes of the package. */
 export type ScannerErrorClass =
@@ -64,6 +71,9 @@ export interface ScannerBaseLeyyo<O> {
   readonly library: unknown;
 }
 
+/** How long `scanObject` waits between two looks by default. */
+const POLL_MS = 1000;
+
 /** The caller's stream failed while a driver read it; its error goes back as it is. */
 interface SourceFailure {
   isFailed: boolean;
@@ -76,7 +86,8 @@ const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
  * A named connection to a virus scanner (a clamd server, a scanning service). Drivers extend it
  * with how they talk to their scanner (`open`, `shut`, `check`, `inspect`, `errorClassOf`); the
  * base gives every driver the same setup, lifecycle, health check, metrics, error mapping and the
- * one public operation, `scan`. The lifecycle opens it at bootstrap and closes it at shutdown.
+ * public operations: `scan` (the content, `inspect`) and `scanObject` (an object a scanning service
+ * watches, `inspectObject`). A driver implements one of them or both (`canScan`, `canScanObject`). The lifecycle opens it at bootstrap and closes it at shutdown.
  *
  * It fails closed: a scan that cannot end with a verdict of the scanner throws, it never answers
  * `clean`.
@@ -187,6 +198,16 @@ export abstract class ScannerBase<
     return this._native !== undefined;
   }
 
+  /** Whether the driver scans content (`scan`): it implements `inspect`. */
+  get canScan(): boolean {
+    return this.inspect !== undefined;
+  }
+
+  /** Whether the driver gives the verdict of a stored object (`scanObject`): it implements `inspectObject`. */
+  get canScanObject(): boolean {
+    return this.inspectObject !== undefined;
+  }
+
   /**
    * Opens the connection; the lifecycle calls it at bootstrap, after the config is loaded. Does
    * nothing when it is open; a call while one opens waits for that one.
@@ -283,12 +304,14 @@ export abstract class ScannerBase<
    * `scannerMetrics` by its verdict, or `error`. It fails closed: every failure throws, so the
    * content is never taken as clean without the scanner's verdict. An error of the caller's stream
    * comes back as it is.
-   * @throws {DeveloperError} `leyyo.scanner.invalid-source`, `leyyo.scanner.invalid-chunk`.
+   * @throws {DeveloperError} `leyyo.scanner.unsupported` for a driver that only scans objects,
+   * `leyyo.scanner.invalid-source`, `leyyo.scanner.invalid-chunk`.
    * @throws {ScannerUnavailableError} when the connection is not open or the scanner cannot be
    * reached, {ScanTooLargeError}, {ScannerTimeoutError}, {ScannerQuotaError},
    * {ScannerSystemError}.
    */
   async scan(source: ScanSource): Promise<ScanResult> {
+    this._assertSupported('scan', this.canScan);
     this._assertSource(source);
     const connection = connections.find('scanner', this.name);
     // A connection known to be down fails at once, without waiting for a network timeout.
@@ -300,11 +323,50 @@ export abstract class ScannerBase<
       const content = source instanceof Uint8Array ? source : this._watch(source, failure);
       let finding: ScanFinding;
       try {
+        if (this.inspect === undefined) {
+          throw this._unsupported('scan');
+        }
         finding = await this.inspect(native, content);
       } catch (e) {
         throw failure.isFailed ? failure.error : this.mapError(e, 'scan');
       }
-      const result = this._resultOf(finding);
+      const result = this._resultOf(finding, 'scan');
+      scannerMetrics.measured(this.name, result.verdict, (performance.now() - startedAt) / 1000);
+      connection?.report();
+      return result;
+    } catch (e) {
+      this._report(connection, e);
+      scannerMetrics.measured(this.name, 'error', (performance.now() - startedAt) / 1000);
+      throw e;
+    }
+  }
+
+  /**
+   * The verdict of an object that a scanning service watches (GuardDuty for S3, Defender for
+   * Storage): the scanner scanned it, or scans it, in its own storage, so nothing is sent. While
+   * the scanner has no verdict it answers `pending`; with `waitMs` it looks again every `pollMs`
+   * until it has one or the time is up, then answers what it has. `pending` is never `clean`
+   * (`@IsVirusFree` fails it). Measured in `scannerMetrics` like `scan`.
+   * @throws {DeveloperError} `leyyo.scanner.unsupported` for a driver that only scans content,
+   * `leyyo.scanner.invalid-object`, `leyyo.scanner.invalid-wait`.
+   * @throws {ScannerUnavailableError} and the other error classes, mapped from the driver's error.
+   */
+  async scanObject(object: ScanObject, options: ScanObjectOptions = {}): Promise<ScanResult> {
+    this._assertSupported('scan-object', this.canScanObject);
+    this._assertObject(object);
+    const waitMs = this._waitOption(options.waitMs, 'waitMs', 0);
+    const pollMs = this._waitOption(options.pollMs, 'pollMs', POLL_MS);
+    const connection = connections.find('scanner', this.name);
+    connection?.assertUp();
+    const startedAt = performance.now();
+    const deadline = Date.now() + waitMs;
+    try {
+      const native = this.getOpenNative('scan-object');
+      let result = await this._lookAt(native, object);
+      while (result.verdict === 'pending' && Date.now() < deadline) {
+        await sleep(Math.min(pollMs, Math.max(0, deadline - Date.now())));
+        result = await this._lookAt(native, object);
+      }
       scannerMetrics.measured(this.name, result.verdict, (performance.now() - startedAt) / 1000);
       connection?.report();
       return result;
@@ -376,10 +438,17 @@ export abstract class ScannerBase<
   /** The cheapest call that proves the scanner answers, for `ping`. */
   protected abstract check(native: N): Promise<void>;
   /**
-   * Scans the content with the scanner and gives its verdict. A stream is read once; its chunks
-   * are `Uint8Array`s. Throws when the scanner gives no verdict, never answers `clean` then.
+   * Scans the content with the scanner and gives its verdict (`clean` or `infected`). A stream is
+   * read once; its chunks are `Uint8Array`s. Throws when the scanner gives no verdict, never
+   * answers `clean` then. A driver that scans content implements it (`canScan`).
    */
-  protected abstract inspect(native: N, source: ScanSource): Promise<ScanFinding>;
+  protected inspect?(native: N, source: ScanSource): Promise<ScanFinding>;
+  /**
+   * The scanner's verdict of a stored object: `clean`, `infected`, or `pending` while it has none
+   * (not scanned yet, or still scanning). Throws when it cannot tell, never answers `clean` then. A
+   * driver of a scanning service implements it (`canScanObject`).
+   */
+  protected inspectObject?(native: N, object: ScanObject): Promise<ScanFinding>;
   /** The error class of a library error; `undefined` for `ScannerSystemError`. */
   protected abstract errorClassOf(e: unknown): ScannerErrorClass | undefined;
 
@@ -395,25 +464,112 @@ export abstract class ScannerBase<
   }
 
   /**
-   * The result of a driver's finding, for this connection. Fails closed: a verdict that is neither
-   * `clean` nor `infected` is an error, and threats under a `clean` verdict make it `infected`.
-   * @throws {ScannerSystemError} for an unknown verdict.
+   * The result of a driver's finding, for this connection. Fails closed: an unknown verdict is an
+   * error, so is `pending` from a scan of content (it always ends with a verdict), and threats
+   * under any other verdict make it `infected`.
+   * @throws {ScannerSystemError} for a verdict the operation cannot give.
    */
-  private _resultOf(finding: ScanFinding): ScanResult {
+  private _resultOf(finding: ScanFinding, op: 'scan' | 'scan-object'): ScanResult {
     const threats = [...new Set(finding.threats)];
     const verdict = finding.verdict as string;
-    if (verdict !== 'clean' && verdict !== 'infected') {
-      throw new ScannerSystemError({
-        connection: this.name,
-        op: 'scan',
-        reason: 'unknown-verdict',
-      });
+    const isKnown =
+      verdict === 'clean' ||
+      verdict === 'infected' ||
+      (verdict === 'pending' && op === 'scan-object');
+    if (!isKnown) {
+      throw new ScannerSystemError({ connection: this.name, op, reason: 'unknown-verdict' });
     }
     return {
-      verdict: verdict === 'infected' || threats.length > 0 ? 'infected' : 'clean',
+      verdict: verdict === 'infected' || threats.length > 0 ? 'infected' : finding.verdict,
       threats,
       engines: [this.name],
     };
+  }
+
+  /** One look at an object: the driver's finding as a result, its errors mapped. */
+  private async _lookAt(native: N, object: ScanObject): Promise<ScanResult> {
+    let finding: ScanFinding;
+    try {
+      if (this.inspectObject === undefined) {
+        throw this._unsupported('scan-object');
+      }
+      finding = await this.inspectObject(native, object);
+    } catch (e) {
+      throw this.mapError(e, 'scan-object');
+    }
+    return this._resultOf(finding, 'scan-object');
+  }
+
+  /** The developer error of an operation the driver does not implement. */
+  private _unsupported(op: 'scan' | 'scan-object'): DeveloperError {
+    const other = op === 'scan' ? 'scanObject' : 'scan';
+    return new DeveloperError(
+      'leyyo.scanner.unsupported',
+      `Scanner ${this.tech} does not support ${op === 'scan' ? 'scan' : 'scanObject'}`,
+      {
+        connection: this.name,
+        tech: this.tech,
+        op,
+        hint: 'A driver scans content (scan), gives the verdict of an object a scanning service watches (scanObject), or both; canScan and canScanObject tell which.',
+        fix: `Call ${other} of this connection, or use a driver that supports the operation; scanners.scan and scanners.scanObject pick the connections that support it.`,
+      },
+    );
+  }
+
+  /**
+   * Checks that the driver supports an operation.
+   * @throws {DeveloperError} `leyyo.scanner.unsupported`.
+   */
+  private _assertSupported(op: 'scan' | 'scan-object', isSupported: boolean): void {
+    if (!isSupported) {
+      throw this._unsupported(op);
+    }
+  }
+
+  /**
+   * Checks an object: a bucket and a key, texts that are not empty, and a version that is one when
+   * given.
+   * @throws {DeveloperError} `leyyo.scanner.invalid-object`.
+   */
+  private _assertObject(object: unknown): void {
+    const isText = (v: unknown): boolean => typeof v === 'string' && v.length > 0;
+    const o = (typeof object === 'object' && object !== null ? object : {}) as Partial<
+      Record<keyof ScanObject, unknown>
+    >;
+    if (!isText(o.bucket) || !isText(o.key) || (o.version !== undefined && !isText(o.version))) {
+      throw new DeveloperError(
+        'leyyo.scanner.invalid-object',
+        'An object to scan has a bucket and a key',
+        {
+          connection: this.name,
+          hint: 'scanObject reads the verdict of one stored object: its bucket (or container), its key and, for a versioned storage, its version.',
+          fix: "Pass { bucket: 'uploads', key: 'avatars/42.png' }, with version only when the storage keeps versions.",
+        },
+      );
+    }
+  }
+
+  /**
+   * A waiting option of `scanObject`: its default when missing, else a finite number, 0 or more.
+   * @throws {DeveloperError} `leyyo.scanner.invalid-wait`.
+   */
+  private _waitOption(value: number | undefined, option: string, fallback: number): number {
+    if (value === undefined) {
+      return fallback;
+    }
+    if (!Number.isFinite(value) || value < 0) {
+      throw new DeveloperError(
+        'leyyo.scanner.invalid-wait',
+        `${option} of scanObject is 0 or more`,
+        {
+          connection: this.name,
+          option,
+          hint: 'waitMs is how long scanObject waits for a verdict, pollMs the time between two looks; both are milliseconds.',
+          fix: `Give ${option} as a finite number of milliseconds, 0 or more, or leave it out.`,
+        },
+      );
+    }
+    return value;
   }
 
   /**

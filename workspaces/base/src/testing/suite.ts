@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { afterAll, beforeAll, describe, test } from 'vitest';
-import type { ScannerBase } from '@leyyo/scanner';
+import type { ScanObject, ScannerBase } from '@leyyo/scanner';
 import { EICAR } from './memory.ts';
 
 /** What `scannerSuite` tests: a driver, through a connection it attaches. */
@@ -9,6 +9,21 @@ export interface ScannerSuiteTarget {
   readonly attach: (name: string) => ScannerBase;
   /** How long one test may take, in milliseconds; Vitest's default when missing. */
   readonly timeoutMs?: number;
+  /** Whether the driver scans content (`scan`); `true` by default. */
+  readonly content?: boolean;
+  /**
+   * For a driver of a scanning service (`scanObject`): how the suite stores an object where the
+   * service watches it, and how long it waits for the verdict. Without it the object tests are
+   * skipped.
+   */
+  readonly objects?: {
+    /** Stores the content as the object, where the scanner watches it. */
+    readonly put: (object: ScanObject, content: Uint8Array) => Promise<void>;
+    /** The bucket or container the suite writes to. */
+    readonly bucket: string;
+    /** How long `scanObject` waits for a verdict, in milliseconds; 0 by default. */
+    readonly waitMs?: number;
+  };
 }
 
 /** The bytes of a text. */
@@ -44,7 +59,7 @@ export function scannerSuite(target: ScannerSuiteTarget): void {
     await scanner.close();
   });
 
-  describe('scanner driver', () => {
+  describe('scanner driver: connection', () => {
     test(
       '[scanner-t1] the scanner answers a ping',
       async () => {
@@ -53,7 +68,39 @@ export function scannerSuite(target: ScannerSuiteTarget): void {
       },
       timeoutMs,
     );
+  });
 
+  const objects = target.objects;
+  describe.runIf(objects !== undefined)('scanner driver: stored objects', () => {
+    const key = (name: string): string => `leyyo-scanner-suite/${String(process.pid)}/${name}`;
+    const waitMs = objects?.waitMs ?? 0;
+
+    test(
+      '[scanner-t44] a clean stored object is clean, by the connection',
+      async () => {
+        const object = { bucket: objects?.bucket ?? '', key: key('clean.txt') };
+        await objects?.put(object, bytesOf('Hello, this is a plain text file.\n'));
+        const result = await scanner.scanObject(object, { waitMs });
+        assert.deepEqual(result, { verdict: 'clean', threats: [], engines: [name] });
+      },
+      timeoutMs,
+    );
+
+    test(
+      '[scanner-t45] a stored EICAR test file is infected (a service may give no threat names)',
+      async () => {
+        const object = { bucket: objects?.bucket ?? '', key: key('eicar.txt') };
+        await objects?.put(object, bytesOf(EICAR));
+        const result = await scanner.scanObject(object, { waitMs });
+        assert.equal(result.verdict, 'infected');
+        assert.ok(result.threats.every((t) => t.length > 0));
+        assert.deepEqual(result.engines, [name]);
+      },
+      timeoutMs,
+    );
+  });
+
+  describe.runIf(target.content !== false)('scanner driver', () => {
     test(
       '[scanner-t2] clean bytes are clean, scanned by the connection',
       async () => {

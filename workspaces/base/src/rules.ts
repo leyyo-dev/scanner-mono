@@ -27,7 +27,8 @@ function isScanResult(value: unknown): value is ScanResult {
 
 /**
  * The result of a scan (`ScanResult`, what `scanners.scan` gives) that found no virus: `clean`
- * passes; `infected` fails (`#infected`); a missing value or anything that is not a scan result
+ * passes; `infected` fails (`#infected`); `pending`, a stored object whose scan has not ended,
+ * fails (`#pending`); a missing value or anything that is not a scan result
  * fails too (`#not-scanned`), so a field that was never scanned is never taken as clean.
  */
 export const IsVirusFree = defineValidator({
@@ -35,6 +36,7 @@ export const IsVirusFree = defineValidator({
   message: 'Must be free of viruses',
   variants: {
     infected: 'Contains a virus',
+    pending: 'Is still being scanned for viruses',
     'not-scanned': 'Must be scanned for viruses',
   },
   // A missing result fails: unscanned content is never clean (fail closed).
@@ -42,6 +44,9 @@ export const IsVirusFree = defineValidator({
   check: (value): ErrorParams | undefined => {
     if (!isScanResult(value)) {
       return { $variant: 'not-scanned' };
+    }
+    if (value.verdict === 'pending' && value.threats.length === 0) {
+      return { $variant: 'pending' };
     }
     return value.verdict === 'clean' && value.threats.length === 0
       ? undefined

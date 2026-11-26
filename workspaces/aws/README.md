@@ -1,0 +1,120 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+ ░███████  ░███████  ░██████  ░████████ ░████████  ░███████ ░██░████
+░██       ░██    ░██      ░██ ░██    ░██░██    ░██░██    ░██░███
+ ░███████ ░██        ░███████ ░██    ░██░██    ░██░█████████░██
+       ░██░██    ░██░██   ░██ ░██    ░██░██    ░██░██       ░██
+ ░███████  ░███████  ░█████░██░██    ░██░██    ░██ ░███████ ░██
+
+ ░██████ ░██    ░██    ░██ ░███████
+      ░██░██    ░██    ░██░██
+ ░███████ ░██  ░████  ░██  ░███████
+░██   ░██  ░██░██ ░██░██         ░██
+ ░█████░██  ░███   ░███    ░███████
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 scanner
+🟩 aws
+🟩 guardduty
+🟩 s3
+🟩 antivirus
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
+# @leyyo/scanner-aws
+
+The AWS driver of the Leyyo scanners (`@leyyo/scanner`): the verdict of
+[GuardDuty Malware Protection for S3](https://docs.aws.amazon.com/guardduty/latest/ug/gdu-malware-protection-s3.html)
+on a stored object, read from the object tag GuardDuty writes after its scan. It scans no content
+(`canScan` is `false`); `scanObject` reads the verdict. It uses the AWS SDK (`@aws-sdk/client-s3`,
+re-exported as `s3`) and the credentials of `@leyyo/cloud-aws`.
+
+```ts
+import { scanners } from '@leyyo/scanner';
+import { SCANNER_AWS_CONFIG, ScannerAws } from '@leyyo/scanner-aws';
+
+ScannerAws.configure(SCANNER_AWS_CONFIG); // `main`: SCANNER_AWS_*
+ScannerAws.named('archive').configure({ bucket: 'prod-archive', region: 'eu-central-1' });
+
+// After the upload: wait up to 10 s for GuardDuty's verdict.
+const result = await scanners.scanObject({ bucket: 'prod-uploads', key }, { waitMs: 10_000 });
+// result.verdict: 'clean' | 'infected' | 'pending'
+```
+
+Turn on tagging of scanned objects in the protection plan of the bucket ("Tag objects"); without it
+GuardDuty writes no tag and every object stays `pending`. The role of the connection needs
+`s3:GetObjectTagging` (and `s3:GetObjectVersionTagging` for versions) on the protected buckets and
+`s3:ListBucket` on the watched bucket for the health check.
+
+## Options
+
+`.configure(...)` takes `bucket` (required), `region`, `endpoint`, `forcePathStyle`, `timeoutMs`
+and the credential fields of `@leyyo/cloud-aws` (`accessKeyId`, `secretAccessKey`, `sessionToken`,
+`profile`, `roleArn`, `roleSessionName`, `externalId`, `webIdentityTokenFile`); without them the
+SDK's default chain (environment, profile, IRSA, instance role). `.native(...)` takes the other
+client options of the AWS SDK (`maxAttempts`, `requestHandler`, ...).
+
+| Key                                                                                                  | Field             | Default            | Changes while running              |
+| ---------------------------------------------------------------------------------------------------- | ----------------- | ------------------ | ---------------------------------- |
+| `SCANNER_AWS_BUCKET`                                                                                 | `bucket`          | none               | never (sealed)                     |
+| `SCANNER_AWS_REGION`, else `AWS_REGION`                                                              | `region`          | the SDK's lookup   | never (sealed)                     |
+| `SCANNER_AWS_ENDPOINT`, else `AWS_ENDPOINT_URL_S3` or `AWS_ENDPOINT_URL`                             | `endpoint`        | AWS's own          | never (sealed)                     |
+| `SCANNER_AWS_FORCE_PATH_STYLE`                                                                       | `forcePathStyle`  | virtual-host style | never (sealed)                     |
+| `SCANNER_AWS_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY`, `_SESSION_TOKEN`                                  | the keys          | the default chain  | never (sealed, secret)             |
+| `SCANNER_AWS_PROFILE`, `_ROLE_ARN`, `_ROLE_SESSION_NAME`, `_EXTERNAL_ID`, `_WEB_IDENTITY_TOKEN_FILE` | the other sources | none               | never (sealed)                     |
+| `SCANNER_AWS_TIMEOUT_MS`                                                                             | `timeoutMs`       | 30000 (`0`: none)  | a tuning field; applies on restart |
+
+A connection named `archive` reads `SCANNER_AWS_ARCHIVE_*`. `bucket` is the bucket the health check
+asks for (`HeadBucket`); every `scanObject` call names its own bucket in the object.
+
+## The verdict
+
+`scanObject({ bucket, key, version? })` reads the tag `GuardDutyMalwareScanStatus`
+(`SCANNER_AWS_STATUS_TAG`) with `GetObjectTagging`, of `version` when given:
+
+| Tag value          | Result                                                    |
+| ------------------ | --------------------------------------------------------- |
+| `NO_THREATS_FOUND` | `clean`                                                   |
+| `THREATS_FOUND`    | `infected`, with no threat names (the tag carries none)   |
+| no tag yet         | `pending` (with `waitMs`, looked at again every `pollMs`) |
+| `UNSUPPORTED`      | `ScannerSystemError`, `reason: 'UNSUPPORTED'`             |
+| `ACCESS_DENIED`    | `ScannerSystemError`, `reason: 'ACCESS_DENIED'`           |
+| `FAILED`           | `ScannerSystemError`, `reason: 'FAILED'`                  |
+| any other value    | `ScannerSystemError` with the value as `reason`           |
+
+The values are those of the
+[GuardDuty documentation](https://docs.aws.amazon.com/guardduty/latest/ug/monitoring-malware-protection-s3-scans-gdu.html).
+A skipped or failed scan is never clean. GuardDuty's names of the threats are in its finding and in
+its EventBridge event (`GuardDuty Malware Protection Object Scan Result`); reading the verdict from
+that event is a later step, not part of this driver yet.
+
+## Errors
+
+| What happened                                                              | Error                                              |
+| -------------------------------------------------------------------------- | -------------------------------------------------- |
+| the object or its version does not exist                                   | `ScannerSystemError`, `reason: 'object-not-found'` |
+| the watched bucket does not exist (opening, the health check)              | `ScannerSystemError`, `reason: 'bucket-not-found'` |
+| throttled: `SlowDown`, `Throttling*`, `TooManyRequestsException`, 429, 503 | `ScannerQuotaError`                                |
+| `RequestTimeout`, 504, a call longer than `timeoutMs`                      | `ScannerTimeoutError`                              |
+| refused, reset, unknown host                                               | `ScannerUnavailableError`                          |
+| anything else, refusals of IAM and bad keys too                            | `ScannerSystemError`                               |
+
+Only `ScannerUnavailableError` marks the connection down. The fields of the SDK's errors are kept
+as sensitive values of the error, never in its params or a log line.
+
+## Tests
+
+The unit tests fake `S3Client.send`. The shared suite of `@leyyo/scanner/testing`
+(`content: false`) and the tests of `pending`, a skipped scan and a missing object run against an S3
+API when `SCANNER_AWS_BUCKET` is set, and are skipped otherwise. MinIO has no GuardDuty, so the
+tests write the object and then the tag themselves. Locally `my-minio` of the Docker catalog:
+`SCANNER_AWS_ENDPOINT=http://localhost:9000`, `SCANNER_AWS_REGION=us-east-1`,
+`SCANNER_AWS_ACCESS_KEY_ID`, `SCANNER_AWS_SECRET_ACCESS_KEY`, `SCANNER_AWS_BUCKET=leyyo-scanner-test`
+(the tests create it).

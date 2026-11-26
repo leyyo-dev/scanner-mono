@@ -4,8 +4,18 @@ import { testMatch, testTool } from '@leyyo/core/testing';
 import { scanners } from '@leyyo/scanner';
 import { EICAR, EICAR_THREAT, ScannerMemory, scannerSuite } from '@leyyo/scanner/testing';
 
-// The shared driver tests, run against the memory scanner (prv.6.8).
-scannerSuite({ attach: (name) => ScannerMemory.create(name).configure({}).attach() });
+// The shared driver tests, run against the memory scanner (prv.6.8), its stored objects too.
+let suiteScanner: ScannerMemory | undefined;
+scannerSuite({
+  attach: (name) => (suiteScanner = ScannerMemory.create(name).configure({}).attach()),
+  objects: {
+    bucket: 'suite',
+    put: (object, content) => {
+      suiteScanner?.putObject(object, content);
+      return Promise.resolve();
+    },
+  },
+});
 
 describe('memory scanner', () => {
   afterEach(() => {

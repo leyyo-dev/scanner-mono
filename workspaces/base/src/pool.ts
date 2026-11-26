@@ -1,7 +1,7 @@
 import { DeveloperError, type HookTransport, type HookAddOptions, testResets } from '@leyyo/core';
 import { SCANNER_DEFAULT_NAME, type ScannerBase } from './base.ts';
 import { scannerHooks, type ScannerHook } from './hooks.ts';
-import type { ScanResult, ScanSource } from './types.ts';
+import type { ScanObject, ScanObjectOptions, ScanResult, ScanSource } from './types.ts';
 
 /**
  * A class of scanner connections, abstract ones included. Only its prototype and name are needed,
@@ -32,16 +32,26 @@ export interface ScannerPool {
   /** Every connection, in the order they were attached. */
   list(): ScannerBase[];
   /**
-   * Scans the content with every attached connection at once and merges their results: `infected`
+   * Scans the content with every attached connection that scans content (`canScan`) at once and
+   * merges their results: `infected`
    * when any of them found a threat, the threats of all of them once each, and the names of the
    * connections in `engines`, in the order they were attached. It fails closed: when one of them
    * fails, the scan fails with its error, never `clean`. A stream is read once, so it goes to one
    * connection only.
    * @throws {DeveloperError} `leyyo.scanner.none-attached` without a connection,
-   * `leyyo.scanner.stream-to-many` for a stream with more than one connection, and the errors of
+   * `leyyo.scanner.none-for-content` when none of them scans content, `leyyo.scanner.stream-to-many` for a stream with more than one connection, and the errors of
    * `ScannerBase.scan`.
    */
   scan(source: ScanSource): Promise<ScanResult>;
+  /**
+   * The verdict of a stored object from every attached connection that gives one
+   * (`canScanObject`), at once, merged: `infected` when any of them found a threat, else `pending`
+   * when any of them has no verdict yet, else `clean`. It fails closed like `scan`.
+   * @throws {DeveloperError} `leyyo.scanner.none-attached` without a connection,
+   * `leyyo.scanner.none-for-objects` when none of them scans objects, and the errors of
+   * `ScannerBase.scanObject`.
+   */
+  scanObject(object: ScanObject, options?: ScanObjectOptions): Promise<ScanResult>;
   /**
    * Attaches a hook (`docs/hooks.md` of leyyo/common-mono): a `ScannerHook`, or a transport whose
    * `send` takes `scanner.opened` and `scanner.closed`. Every hook gets every event; secrets of
@@ -157,13 +167,7 @@ class ScannerPoolImpl implements ScannerPool {
   }
 
   async scan(source: ScanSource): Promise<ScanResult> {
-    const list = this.list();
-    if (list.length === 0) {
-      throw new DeveloperError('leyyo.scanner.none-attached', 'No scanner connection is attached', {
-        hint: 'scanners.scan asks every attached scanner; without one nothing would be scanned, and the content is never taken as clean.',
-        fix: 'Set up a scanner in the application: ScannerClamav.configure(SCANNER_CLAMAV_CONFIG); in tests, ScannerMemory.create().configure({}) of @leyyo/scanner/testing.',
-      });
-    }
+    const list = this._able('content', (c) => c.canScan);
     if (!(source instanceof Uint8Array) && list.length > 1) {
       throw new DeveloperError(
         'leyyo.scanner.stream-to-many',
@@ -175,13 +179,12 @@ class ScannerPoolImpl implements ScannerPool {
         },
       );
     }
-    const results = await Promise.all(list.map((c) => c.scan(source)));
-    const isInfected = results.some((r) => r.verdict === 'infected');
-    return {
-      verdict: isInfected ? 'infected' : 'clean',
-      threats: [...new Set(results.flatMap((r) => r.threats))],
-      engines: results.flatMap((r) => r.engines),
-    };
+    return this._merge(await Promise.all(list.map((c) => c.scan(source))));
+  }
+
+  async scanObject(object: ScanObject, options?: ScanObjectOptions): Promise<ScanResult> {
+    const list = this._able('objects', (c) => c.canScanObject);
+    return this._merge(await Promise.all(list.map((c) => c.scanObject(object, options))));
   }
 
   hook(hook: ScannerHook | HookTransport, options?: HookAddOptions): void {
@@ -192,6 +195,54 @@ class ScannerPoolImpl implements ScannerPool {
     this._connections.clear();
     this._pending.clear();
     scannerHooks.$testReset();
+  }
+
+  /**
+   * The connections that support an operation, in the order they were attached.
+   * @throws {DeveloperError} `leyyo.scanner.none-attached`, `leyyo.scanner.none-for-content`,
+   * `leyyo.scanner.none-for-objects`.
+   */
+  private _able(what: 'content' | 'objects', isAble: (c: ScannerBase) => boolean): ScannerBase[] {
+    const all = this.list();
+    if (all.length === 0) {
+      throw new DeveloperError('leyyo.scanner.none-attached', 'No scanner connection is attached', {
+        hint: 'scanners.scan and scanners.scanObject ask the attached scanners; without one nothing would be scanned, and nothing is ever taken as clean.',
+        fix: 'Set up a scanner in the application: ScannerClamav.configure(SCANNER_CLAMAV_CONFIG); in tests, ScannerMemory.create().configure({}) of @leyyo/scanner/testing.',
+      });
+    }
+    const able = all.filter(isAble);
+    if (able.length === 0) {
+      throw new DeveloperError(
+        what === 'content' ? 'leyyo.scanner.none-for-content' : 'leyyo.scanner.none-for-objects',
+        `No attached scanner connection scans ${what}`,
+        {
+          connections: all.map((c) => `${c.name} (${c.tech})`).join(', '),
+          hint:
+            what === 'content'
+              ? 'The attached scanners only give the verdicts of stored objects (scanObject); none takes content.'
+              : 'The attached scanners only scan content (scan); none gives the verdict of a stored object.',
+          fix:
+            what === 'content'
+              ? 'Attach a scanner that scans content (ScannerClamav), or call scanners.scanObject with the object.'
+              : 'Attach a scanner of a scanning service (a cloud driver), or read the object and call scanners.scan with its content.',
+        },
+      );
+    }
+    return able;
+  }
+
+  /** One result of several: `infected` over `pending` over `clean`, threats and engines of all. */
+  private _merge(results: readonly ScanResult[]): ScanResult {
+    const verdicts = new Set(results.map((r) => r.verdict));
+    return {
+      verdict: verdicts.has('infected')
+        ? 'infected'
+        : verdicts.has('pending')
+          ? 'pending'
+          : 'clean',
+      threats: [...new Set(results.flatMap((r) => r.threats))],
+      engines: results.flatMap((r) => r.engines),
+    };
   }
 
   /**

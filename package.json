@@ -23,7 +23,9 @@
   "type": "module",
   "workspaces": [
     "workspaces/base",
-    "workspaces/clamav"
+    "workspaces/clamav",
+    "workspaces/aws",
+    "workspaces/azure"
   ],
   "engines": {
     "node": ">=24"

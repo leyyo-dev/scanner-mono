@@ -14,7 +14,13 @@ export { ScannerQuotaError } from './scanner-quota.error.ts';
 export { ScannerSystemError } from './scanner-system.error.ts';
 export { ScannerTimeoutError } from './scanner-timeout.error.ts';
 export { ScannerUnavailableError } from './scanner-unavailable.error.ts';
-export type { ScanFinding, ScanResult, ScanSource } from './types.ts';
+export type {
+  ScanFinding,
+  ScanObject,
+  ScanObjectOptions,
+  ScanResult,
+  ScanSource,
+} from './types.ts';
 export { ScanVerdictItems, type ScanVerdict } from './scan-verdict.ts';
 export { ScannerHost } from './host.ts';
 export type { ScannerHook } from './hooks.ts';

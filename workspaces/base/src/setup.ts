@@ -210,9 +210,13 @@ export class ScannerSetup<
     });
   }
 
-  /** The driver class this setup builds, for the examples of its errors (`ScannerClamav` without a config). */
+  /**
+   * The driver class this setup builds, for the examples of its errors: from its config class
+   * (`ScannerClamavConfig` -> `ScannerClamav`); a driver without one (`ScannerMemory`) gets a
+   * placeholder, never the name of another driver.
+   */
   private get _className(): string {
-    return setupChecks.classOf(this._own, 'ScannerClamav');
+    return setupChecks.classOf(this._own, 'Scanner<Driver>');
   }
 
   private _assertOpen(): void {

@@ -37,6 +37,8 @@ own. The design is in `docs/design.md`.
 | --------- | ------------------- | ----------------------- | ----------------------------------------------------------------- |
 | base      | `workspaces/base`   | `@leyyo/scanner`        | the scanner base, the validator, the memory scanner and the suite |
 | clamav    | `workspaces/clamav` | `@leyyo/scanner-clamav` | ClamAV's clamd over its TCP protocol (`INSTREAM`), Node.js only   |
+| aws       | `workspaces/aws`    | `@leyyo/scanner-aws`    | GuardDuty Malware Protection for S3: the verdict tag of an object |
+| azure     | `workspaces/azure`  | `@leyyo/scanner-azure`  | Defender for Storage malware scanning: the verdict tag of a blob  |
 
 ## Commands
 

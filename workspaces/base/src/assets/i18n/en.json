@@ -7,10 +7,12 @@
     "ScannerSystemError": "Scanner {{connection}} failed ({{op}})",
     "IsVirusFree": "Must be free of viruses",
     "IsVirusFree#infected": "Contains a virus",
+    "IsVirusFree#pending": "Is still being scanned for viruses",
     "IsVirusFree#not-scanned": "Must be scanned for viruses"
   },
   "leyyo.scanner.ScanVerdict": {
     "clean": "Clean",
-    "infected": "Infected"
+    "infected": "Infected",
+    "pending": "Pending"
   }
 }

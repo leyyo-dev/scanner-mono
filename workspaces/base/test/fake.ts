@@ -81,7 +81,7 @@ export class FakeScanner extends ScannerBase<FakeClient> {
     return Promise.resolve();
   }
 
-  protected async inspect(native: FakeClient, source: ScanSource): Promise<ScanFinding> {
+  protected override async inspect(native: FakeClient, source: ScanSource): Promise<ScanFinding> {
     native.calls.push('scan');
     let read = 0;
     if (source instanceof Uint8Array) {

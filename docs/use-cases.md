@@ -55,3 +55,38 @@ infected when either finds something.
 **What Leyyo offers.** `scanners.scan(bytes)` asks every attached connection at once and merges:
 `infected` when any found a threat, the threats united, every engine named in `engines`; one
 failing fails the scan. Tests: scanner-t19, scanner-t20, scanner-t21, scanner-t23.
+
+## Scanning in the cloud's own storage (2026-11-26)
+
+**Situation.** Uploads go straight to S3 or Azure Blob Storage (a signed link, a pipeline of
+another team), and the account already pays for the cloud's scanner: GuardDuty Malware Protection
+for S3 or Microsoft Defender for Storage. The service must not hand a file on before the scanner
+said it is clean, and must not download it again just to scan it.
+
+**In NestJS.** Nothing ready: teams call `GetObjectTagging` or `getTags` by hand, compare the tag
+with a string copied from the docs, and an object that has no tag yet, a skipped scan
+(`UNSUPPORTED`, `Not scanned`) or a typo in the value easily ends up treated as clean.
+
+**What Leyyo offers.** `@leyyo/scanner-aws` and `@leyyo/scanner-azure`, connections like every
+scanner whose `scanObject` reads the verdict the service wrote on the object: clean, infected, or
+`pending` while there is none yet, with `waitMs` to wait for it.
+
+```ts
+ScannerAws.configure(SCANNER_AWS_CONFIG); // SCANNER_AWS_BUCKET, SCANNER_AWS_REGION
+
+const result = await scanners.scanObject({ bucket: 'uploads', key }, { waitMs: 5_000 });
+if (result.verdict !== 'clean') {
+  // infected, or still pending: never hand it on
+}
+```
+
+**What it brings.**
+
+- Fail closed: no tag is `pending`, never clean; a skipped or failed scan and a missing object are
+  `ScannerSystemError`. Tests: scanner-t60, scanner-t61, scanner-t73, scanner-t74.
+- Throttling of S3 and of the storage account is `ScannerQuotaError` (429), never a connection
+  that is down. Tests: scanner-t62, scanner-t75.
+- The same shared suite as every driver, against MinIO and Azurite with the tag set by the test.
+- The verdict as an event (EventBridge, Event Grid) is not part of it yet (todo scanner-85).
+
+**scanner-u84** scanner-t59, scanner-t60, scanner-t61, scanner-t68, scanner-t72, scanner-t73, scanner-t74, scanner-t81

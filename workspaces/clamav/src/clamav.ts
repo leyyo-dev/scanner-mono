@@ -86,7 +86,7 @@ export class ScannerClamav extends ScannerBase<ClamdClient, ScannerClamavOptions
     return native.ping();
   }
 
-  protected inspect(native: ClamdClient, source: ScanSource): Promise<ScanFinding> {
+  protected override inspect(native: ClamdClient, source: ScanSource): Promise<ScanFinding> {
     return native.scan(source);
   }
 
