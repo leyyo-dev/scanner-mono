@@ -223,7 +223,8 @@ Labels never hold a threat name, a file name or the content.
 Vitest, an optional peer):
 
 ```ts
-import { EICAR, ScannerMemory, scannerSuite } from '@leyyo/scanner/testing';
+import { EICAR, ScannerMemory } from '@leyyo/scanner/testing';
+import { scannerSuite } from '@leyyo/scanner/testing/suite'; // loads Vitest
 
 ScannerMemory.create().configure({}).attach();
 await scanners.scan(Buffer.from(EICAR)); // infected: Eicar-Test-Signature

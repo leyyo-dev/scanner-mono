@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testTool } from '@leyyo/core/testing';
 import { scanners, ScannerSystemError, type ScanObject } from '@leyyo/scanner';
-import { EICAR, scannerSuite } from '@leyyo/scanner/testing';
+import { EICAR } from '@leyyo/scanner/testing';
+import { scannerSuite } from '@leyyo/scanner/testing/suite';
 import { azure, SCANNER_AZURE_RESULT_TAG, ScannerAzure } from '@leyyo/scanner-azure';
 
 // The shared driver tests against a Blob service, run when SCANNER_AZURE_CONNECTION_STRING is set

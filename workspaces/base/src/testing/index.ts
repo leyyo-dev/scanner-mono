@@ -1,5 +1,5 @@
-// A memory scanner for tests of code that scans, and the shared tests of scanner drivers (the
-// suite needs Vitest).
+// A memory scanner for tests of code that scans; the shared tests of scanner drivers (they need
+// Vitest) are in `@leyyo/scanner/testing/suite`.
 export {
   EICAR,
   EICAR_THREAT,
@@ -9,4 +9,3 @@ export {
   ScannerMemorySetup,
   type ScannerMemoryStats,
 } from './memory.ts';
-export { scannerSuite, type ScannerSuiteTarget } from './suite.ts';

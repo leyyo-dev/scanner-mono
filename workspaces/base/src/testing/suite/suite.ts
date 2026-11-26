@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { afterAll, beforeAll, describe, test } from 'vitest';
 import type { ScanObject, ScannerBase } from '@leyyo/scanner';
-import { EICAR } from './memory.ts';
+import { EICAR } from '../memory.ts';
 
 /** What `scannerSuite` tests: a driver, through a connection it attaches. */
 export interface ScannerSuiteTarget {
