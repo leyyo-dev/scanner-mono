@@ -62,7 +62,7 @@ package's `src/namespace.ts` (`leyyo.scanner`, `leyyo.scanner.clamav`), never ty
   where it has no form. Never Vitest's `expect`.
 - Test runs are quiet: test workers write nothing to stdout (`vitest.setup.ts`).
 - The contract of every data source area (pool, setup, host, attach guard, optional connections,
-  health checks, hooks, metrics) runs from `dataSourceContractSuite` of `@leyyo/test/vitest` in
+  closed and dropped connections, health checks, hooks, metrics) runs from `dataSourceContractSuite` of `@leyyo/test/vitest` in
   `workspaces/base/test/contract.test.ts`, through a fake driver; the guard tests of every
   package are `guardSuite(...)`.
 - The memory scanner of `@leyyo/scanner/testing` (`ScannerMemory`, `prv.6.8`) runs the shared

@@ -43,6 +43,8 @@ export class FakeSetup extends ScannerSetup<FakeScanner, ScannerOptions> {}
 export class FakeScanner extends ScannerBase<FakeClient> {
   /** When set, `open` fails with it. */
   failOpen: Error | undefined;
+  /** When set, the open client's scanner does not answer, as after a network cut or a restart. */
+  isDropped = false;
 
   static create(name?: string): FakeSetup {
     return new FakeSetup(
@@ -77,11 +79,17 @@ export class FakeScanner extends ScannerBase<FakeClient> {
   }
 
   protected check(native: FakeClient): Promise<void> {
+    if (this.isDropped) {
+      return Promise.reject(fakeLibraryError('unavailable', 'dropped'));
+    }
     native.calls.push('check');
     return Promise.resolve();
   }
 
   protected override async inspect(native: FakeClient, source: ScanSource): Promise<ScanFinding> {
+    if (this.isDropped) {
+      throw fakeLibraryError('unavailable', 'dropped');
+    }
     native.calls.push('scan');
     let read = 0;
     if (source instanceof Uint8Array) {
