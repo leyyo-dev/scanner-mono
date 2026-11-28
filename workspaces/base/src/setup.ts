@@ -35,7 +35,7 @@ export interface ScannerSetupLeyyo<D extends ScannerBase> {
   /**
    * Creates the connection without adding it to the pool, for a package that owns it: no
    * `attachGuard`, no name in `scanners`; the package opens and closes it.
-   * @throws {DeveloperError} `leyyo.scanner.missing-options`, `leyyo.scanner.no-config`,
+   * @throws {DeveloperError} `leyyo.scanner.missing-options`, `leyyo.core.config.no-config`,
    * `leyyo.core.setup.attached`.
    */
   build(): D;
@@ -145,7 +145,7 @@ export class ScannerSetup<
    * Creates the connection and adds it to the pool; it opens at bootstrap.
    * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
    * `leyyo.core.pool.attach-from-package` (`attachGuard`), `leyyo.scanner.missing-options` without
-   * `.configure(...)`, `leyyo.scanner.no-config`, `leyyo.core.setup.attached`,
+   * `.configure(...)`, `leyyo.core.config.no-config`, `leyyo.core.setup.attached`,
    * `leyyo.scanner.duplicate-name` and the checks of the connection.
    */
   attach(): D {

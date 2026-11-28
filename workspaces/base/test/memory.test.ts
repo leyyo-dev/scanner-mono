@@ -28,7 +28,7 @@ describe('memory scanner', () => {
       testTool.codeOf(() =>
         ScannerMemory.create('cfg').configure('leyyo.scanner.NoConfig').attach(),
       ),
-      'leyyo.scanner.no-config',
+      'leyyo.core.config.no-config',
     );
   });
 
