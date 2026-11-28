@@ -43,6 +43,8 @@ npm install --save-dev vitest @leyyo/scanner-testing
 
 ```ts
 import { scannerSuite } from '@leyyo/scanner-testing';
+
+scannerSuite({ attach });
 ```
 
 It is a test package: a dev dependency of tests only, never a dependency of production code, so
@@ -51,4 +53,8 @@ need no Vitest (memory drivers and helpers) stay in `@leyyo/scanner/testing`.
 
 ## Exports
 
-- `scannerSuite`
+- `scannerSuite`: the behaviour every scanner driver must have: clean content and the EICAR test string, as bytes and streams.
+
+Types:
+
+- `ScannerSuiteTarget`: a driver, through a connection it attaches.

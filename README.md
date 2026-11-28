@@ -33,12 +33,13 @@ API, `scanners.scan(...)` asks every attached scanner and merges their verdicts,
 throws; nothing is ever taken as clean without a scanner's verdict. Each workspace versions on its
 own. The design is in `docs/design.md`.
 
-| Workspace | Folder              | Package                 | What it is                                                        |
-| --------- | ------------------- | ----------------------- | ----------------------------------------------------------------- |
-| base      | `workspaces/base`   | `@leyyo/scanner`        | the scanner base, the validator, the memory scanner and the suite |
-| clamav    | `workspaces/clamav` | `@leyyo/scanner-clamav` | ClamAV's clamd over its TCP protocol (`INSTREAM`), Node.js only   |
-| aws       | `workspaces/aws`    | `@leyyo/scanner-aws`    | GuardDuty Malware Protection for S3: the verdict tag of an object |
-| azure     | `workspaces/azure`  | `@leyyo/scanner-azure`  | Defender for Storage malware scanning: the verdict tag of a blob  |
+| Workspace | Folder               | Package                  | What it is                                                         |
+| --------- | -------------------- | ------------------------ | ------------------------------------------------------------------ |
+| base      | `workspaces/base`    | `@leyyo/scanner`         | the scanner base, the validator and the memory scanner             |
+| testing   | `workspaces/testing` | `@leyyo/scanner-testing` | the shared driver tests, on Vitest; a dev dependency of tests only |
+| clamav    | `workspaces/clamav`  | `@leyyo/scanner-clamav`  | ClamAV's clamd over its TCP protocol (`INSTREAM`), Node.js only    |
+| aws       | `workspaces/aws`     | `@leyyo/scanner-aws`     | GuardDuty Malware Protection for S3: the verdict tag of an object  |
+| azure     | `workspaces/azure`   | `@leyyo/scanner-azure`   | Defender for Storage malware scanning: the verdict tag of a blob   |
 
 ## Commands
 
