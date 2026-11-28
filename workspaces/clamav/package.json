@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/scanner-clamav",
-  "version": "2.0.5",
+  "version": "2.0.6",
   "description": "The ClamAV driver of the Leyyo scanners: scans content with clamd over its TCP protocol (INSTREAM), with Node.js only",
   "keywords": [
     "leyyo",
     "scanner",
     "clamav",
     "antivirus",
+    "experimental",
     "typescript",
     "x-be-component",
     "x-mr-child"
