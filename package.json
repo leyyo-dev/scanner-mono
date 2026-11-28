@@ -23,6 +23,7 @@
   "type": "module",
   "workspaces": [
     "workspaces/base",
+    "workspaces/testing",
     "workspaces/clamav",
     "workspaces/aws",
     "workspaces/azure"

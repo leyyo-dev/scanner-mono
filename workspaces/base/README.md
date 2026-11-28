@@ -235,7 +235,7 @@ Vitest, an optional peer):
 
 ```ts
 import { EICAR, ScannerMemory } from '@leyyo/scanner/testing';
-import { scannerSuite } from '@leyyo/scanner/testing/suite'; // loads Vitest
+import { scannerSuite } from '@leyyo/scanner-testing'; // loads Vitest
 
 ScannerMemory.create().configure({}).attach();
 await scanners.scan(Buffer.from(EICAR)); // infected: Eicar-Test-Signature

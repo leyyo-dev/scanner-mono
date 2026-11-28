@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/scanner",
-  "version": "2.0.8",
+  "version": "2.0.9",
   "description": "The base of the Leyyo virus scanners: scan results, the pool that merges them, setup, lifecycle, health, metrics, errors, the IsVirusFree validator and a memory scanner",
   "keywords": [
     "leyyo",
@@ -35,11 +35,6 @@
       "@leyyo/scanner-mono": "./src/testing/index.ts",
       "types": "./dist/testing/index.d.ts",
       "default": "./dist/testing/index.js"
-    },
-    "./testing/suite": {
-      "@leyyo/scanner-mono": "./src/testing/suite/index.ts",
-      "types": "./dist/testing/suite/index.d.ts",
-      "default": "./dist/testing/suite/index.js"
     }
   },
   "files": [
@@ -65,16 +60,11 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.128",
-    "vitest": "^5.0.0"
+    "@leyyo/core": "^2.0.128"
   },
   "devDependencies": {
     "@leyyo/core": "^2.0.128",
+    "@leyyo/scanner-testing": "*",
     "@leyyo/test": "^2.0.27"
-  },
-  "peerDependenciesMeta": {
-    "vitest": {
-      "optional": true
-    }
   }
 }

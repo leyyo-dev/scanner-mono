@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { scanners } from '@leyyo/scanner';
 import { EICAR, EICAR_THREAT, ScannerMemory } from '@leyyo/scanner/testing';
-import { scannerSuite } from '@leyyo/scanner/testing/suite';
+import { scannerSuite } from '@leyyo/scanner-testing';
 
 // The shared driver tests, run against the memory scanner (prv.6.8), its stored objects too.
 let suiteScanner: ScannerMemory | undefined;

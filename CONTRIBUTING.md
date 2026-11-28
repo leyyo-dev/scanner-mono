@@ -66,7 +66,7 @@ package's `src/namespace.ts` (`leyyo.scanner`, `leyyo.scanner.clamav`), never ty
   `workspaces/base/test/contract.test.ts`, through a fake driver; the guard tests of every
   package are `guardSuite(...)`.
 - The memory scanner of `@leyyo/scanner/testing` (`ScannerMemory`, `prv.6.8`) runs the shared
-  suite (`scannerSuite` (of `@leyyo/scanner/testing/suite`)) always. A driver runs it against its scanner when its own keys are set
+  suite (`scannerSuite` (of `@leyyo/scanner-testing`)) always. A driver runs it against its scanner when its own keys are set
   (`dsr.7.1`) and is skipped otherwise; each also has tests without a server. ClamAV's unit tests
   run against a fake clamd made with `net.createServer` in the test; the AWS and Azure unit tests
   against a fake `send` / `getTags` of their SDK.

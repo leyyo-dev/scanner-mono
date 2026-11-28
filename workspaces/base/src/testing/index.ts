@@ -1,5 +1,5 @@
 // A memory scanner for tests of code that scans; the shared tests of scanner drivers (they need
-// Vitest) are in `@leyyo/scanner/testing/suite`.
+// Vitest) are in `@leyyo/scanner-testing`.
 export {
   EICAR,
   EICAR_THREAT,

@@ -1,7 +1,7 @@
 import { afterAll, describe } from 'vitest';
 import { testTool } from '@leyyo/core/testing';
 import { scanners } from '@leyyo/scanner';
-import { scannerSuite } from '@leyyo/scanner/testing/suite';
+import { scannerSuite } from '@leyyo/scanner-testing';
 import { ScannerClamav } from '@leyyo/scanner-clamav';
 
 // The shared driver tests against a real clamd, run when SCANNER_CLAMAV_HOST is set (ly-clamav of
