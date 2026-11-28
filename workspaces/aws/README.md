@@ -147,7 +147,7 @@ as sensitive values of the error, never in its params or a log line.
 The unit tests fake `S3Client.send`. The shared suite of `@leyyo/scanner/testing`
 (`content: false`) and the tests of `pending`, a skipped scan and a missing object run against an S3
 API when `SCANNER_AWS_BUCKET` is set, and are skipped otherwise. MinIO has no GuardDuty, so the
-tests write the object and then the tag themselves. Locally `my-minio` of the Docker catalog:
-`SCANNER_AWS_ENDPOINT=http://localhost:9000`, `SCANNER_AWS_REGION=us-east-1`,
-`SCANNER_AWS_ACCESS_KEY_ID`, `SCANNER_AWS_SECRET_ACCESS_KEY`, `SCANNER_AWS_BUCKET=leyyo-scanner-test`
-(the tests create it).
+tests write the object and then the tag themselves. Locally `ly-minio` of the leyyo catalog:
+`SCANNER_AWS_ENDPOINT=http://localhost:39000`, `SCANNER_AWS_REGION=us-east-1`,
+`SCANNER_AWS_FORCE_PATH_STYLE=true`, `SCANNER_AWS_ACCESS_KEY_ID=yelmer`,
+`SCANNER_AWS_SECRET_ACCESS_KEY=Fener77!!`, `SCANNER_AWS_BUCKET=leyyo-scanner-test` (the tests create it).

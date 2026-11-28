@@ -153,6 +153,7 @@ The unit tests fake `getTags` and `exists` of the Blob client. The shared suite 
 `@leyyo/scanner/testing` (`content: false`) and the tests of `pending`, an `Error` result and a
 missing blob run against a Blob service when `SCANNER_AZURE_CONNECTION_STRING` is set, and are
 skipped otherwise. Azurite has no Defender but keeps blob index tags, so the tests write the blob and
-then the tag themselves. Locally `my-azurite` of the Docker catalog:
-`SCANNER_AZURE_CONNECTION_STRING=UseDevelopmentStorage=true`,
+then the tag themselves. Locally `ly-azurite` of the leyyo catalog, with its full connection
+string (`UseDevelopmentStorage=true` means Azurite's own ports, not those of `ly-azurite`):
+`SCANNER_AZURE_CONNECTION_STRING=DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://127.0.0.1:40000/devstoreaccount1;QueueEndpoint=http://127.0.0.1:40001/devstoreaccount1;TableEndpoint=http://127.0.0.1:40002/devstoreaccount1;`,
 `SCANNER_AZURE_CONTAINER=leyyo-scanner-test` (the tests create it).

@@ -6,8 +6,8 @@ import { EICAR } from '@leyyo/scanner/testing';
 import { scannerSuite } from '@leyyo/scanner/testing/suite';
 import { s3, SCANNER_AWS_STATUS_TAG, ScannerAws } from '@leyyo/scanner-aws';
 
-// The shared driver tests against an S3 API, run when SCANNER_AWS_BUCKET is set (my-minio of the
-// Docker catalog: SCANNER_AWS_ENDPOINT=http://localhost:9000 with its keys); skipped otherwise
+// The shared driver tests against an S3 API, run when SCANNER_AWS_BUCKET is set (ly-minio of the
+// leyyo catalog: SCANNER_AWS_ENDPOINT=http://localhost:39000 with its keys); skipped otherwise
 // (dsr.7.1). MinIO has no GuardDuty: the tests write the object and then its tag themselves, as
 // GuardDuty would. Against AWS itself, leave _ENDPOINT out.
 const env = testTool.envOf('SCANNER_AWS');

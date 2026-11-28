@@ -104,6 +104,6 @@ clamd refuses content past `StreamMaxLength` (25 MB by default, up to 4 GB); its
 The unit tests run against a fake clamd on a port of localhost (`net.createServer`): clean, found,
 the chunk framing, the size limit, a refused port, an unknown host, a silent clamd. The shared
 suite of `@leyyo/scanner/testing` runs against a real clamd when `SCANNER_CLAMAV_HOST` is set
-(`my-clamav` of the Docker catalog: `SCANNER_CLAMAV_HOST=localhost`, `SCANNER_CLAMAV_PORT=3310`)
+(`ly-clamav` of the leyyo catalog: `SCANNER_CLAMAV_HOST=localhost`, `SCANNER_CLAMAV_PORT=33310`)
 and is skipped otherwise. clamd answers `PONG` only once its signatures are loaded, which takes a
 minute after a start.

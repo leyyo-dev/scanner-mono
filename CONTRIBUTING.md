@@ -70,11 +70,11 @@ package's `src/namespace.ts` (`leyyo.scanner`, `leyyo.scanner.clamav`), never ty
   (`dsr.7.1`) and is skipped otherwise; each also has tests without a server. ClamAV's unit tests
   run against a fake clamd made with `net.createServer` in the test; the AWS and Azure unit tests
   against a fake `send` / `getTags` of their SDK.
-  | Keys                                                                                                                             | Local container                  |
-  | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-  | `SCANNER_CLAMAV_HOST`, `SCANNER_CLAMAV_PORT`                                                                                     | `my-clamav` (ClamAV 1.5, `3310`) |
-  | `SCANNER_AWS_BUCKET`, `SCANNER_AWS_ENDPOINT`, `SCANNER_AWS_REGION`, `SCANNER_AWS_ACCESS_KEY_ID`, `SCANNER_AWS_SECRET_ACCESS_KEY` | `my-minio` (`9000`)              |
-  | `SCANNER_AZURE_CONNECTION_STRING`, `SCANNER_AZURE_CONTAINER`                                                                     | `my-azurite` (`10000`)           |
+  | Keys                                                                                                                             | Local container                   |
+  | -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+  | `SCANNER_CLAMAV_HOST`, `SCANNER_CLAMAV_PORT`                                                                                     | `ly-clamav` (ClamAV 1.5, `33310`) |
+  | `SCANNER_AWS_BUCKET`, `SCANNER_AWS_ENDPOINT`, `SCANNER_AWS_REGION`, `SCANNER_AWS_ACCESS_KEY_ID`, `SCANNER_AWS_SECRET_ACCESS_KEY` | `ly-minio` (`39000`)              |
+  | `SCANNER_AZURE_CONNECTION_STRING`, `SCANNER_AZURE_CONTAINER`                                                                     | `ly-azurite` (`40000`)            |
 - The cloud drivers have no scanning service locally: their server tests write the object and then
   the tag GuardDuty or Defender would write (MinIO keeps object tags, Azurite blob index tags).
 - The EICAR test string is built from two parts in the sources, so a scanner on the developer's

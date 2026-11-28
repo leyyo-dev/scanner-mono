@@ -7,7 +7,8 @@ import { scannerSuite } from '@leyyo/scanner/testing/suite';
 import { azure, SCANNER_AZURE_RESULT_TAG, ScannerAzure } from '@leyyo/scanner-azure';
 
 // The shared driver tests against a Blob service, run when SCANNER_AZURE_CONNECTION_STRING is set
-// (my-azurite of the Docker catalog: UseDevelopmentStorage=true, SCANNER_AZURE_CONTAINER); skipped
+// (ly-azurite of the leyyo catalog: its full connection string, BlobEndpoint
+// http://127.0.0.1:40000/devstoreaccount1, and SCANNER_AZURE_CONTAINER); skipped
 // otherwise (dsr.7.1). Azurite has no Defender: the tests write the blob and then its index tag
 // themselves, as Defender would.
 const env = testTool.envOf('SCANNER_AZURE');
