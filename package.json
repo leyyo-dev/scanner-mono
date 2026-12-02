@@ -50,7 +50,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@leyyo/build": "^2.0.35",
+    "@leyyo/build": "^2.0.51",
     "@leyyo/cli-eslint": "^2.0.39",
     "@types/node": "^24.19.4",
     "@vitest/coverage-v8": "^5.0.5",

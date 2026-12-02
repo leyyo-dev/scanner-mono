@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/scanner-azure",
-  "version": "2.0.8",
+  "version": "2.0.9",
   "description": "The Azure driver of the Leyyo scanners: the verdict of Microsoft Defender for Storage malware scanning on a stored blob, read from its blob index tag",
   "keywords": [
     "leyyo",
@@ -59,12 +59,12 @@
   },
   "peerDependencies": {
     "@leyyo/cloud-azure": "^0.1.0",
-    "@leyyo/core": "^2.0.94",
+    "@leyyo/core": "^2.0.140",
     "@leyyo/scanner": "^2.0.2"
   },
   "devDependencies": {
     "@leyyo/cloud-azure": "^0.1.0",
-    "@leyyo/core": "^2.0.94",
+    "@leyyo/core": "^2.0.140",
     "@leyyo/scanner": "*",
     "@leyyo/scanner-testing": "*",
     "@leyyo/test": "^2.0.27"
