@@ -69,6 +69,12 @@ export class ScannerMemorySetup extends ScannerSetup<ScannerMemory, ScannerOptio
  * (`ScannerMemoryEvent`), so the pool's `receive` can be tested without a cloud.
  */
 export class ScannerMemory extends ScannerBase<ScannerMemoryStats> {
+  /**
+   * Opens at start by default (the leyyo `dsr.3.8` rule): it opens nothing real, so its `native`
+   * reads right after the start; `eager: false` still leaves it for its first scan.
+   */
+  static override defaultEager = true;
+
   private readonly _stats: ScannerMemoryStats = { scans: 0 };
   /** The stored objects by `bucket`, `key` and `version`, and whether their scan has ended. */
   private readonly _objects = new Map<string, { content: Uint8Array; isPending: boolean }>();

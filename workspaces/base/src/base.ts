@@ -1,14 +1,17 @@
 import {
   BaseError,
+  config,
   connections,
   DeveloperError,
   networkErrors,
   sourceHookTool,
   sourceSettings,
+  type ConnectionDirection,
   type HookSet,
   type SourceSettings,
 } from '@leyyo/core';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { ScannerConfig } from './config/scanner.config.ts';
 import { scannerHooks, type ScannerHook } from './hooks.ts';
 import { scannerMetrics } from './metrics.ts';
 import { ScanTooLargeError } from './scan-too-large.error.ts';
@@ -55,6 +58,13 @@ export const SCANNER_DEFAULT_NAME = 'main';
 export interface ScannerOptions {
   /** How long the scanner may stay silent in a scan or a ping; the driver's default when missing. */
   readonly timeoutMs?: number | undefined;
+  /**
+   * Whether the connection opens at start. Off by default (on for the memory scanner): a scanner
+   * connection opens on its first scan, so its driver loads its library and connects only then,
+   * and a scanner that is down or a wrong secret shows there. Its config is still read and checked
+   * at start. `SCANNER_EAGER` wins over it.
+   */
+  readonly eager?: boolean | undefined;
 }
 
 /**
@@ -72,6 +82,11 @@ export interface ScannerBaseLeyyo<O> {
   options(): O;
   /** What `.native(...)` gave the driver; `undefined` without it. */
   readonly library: unknown;
+  /**
+   * Whether the connection opens at start: `SCANNER_EAGER`, else its own `eager`, else the default
+   * of its driver (`defaultEager`). Reads its options (after the config load).
+   */
+  isEager(): boolean;
 }
 
 /** The public method of each operation, for the messages of `leyyo.scanner.unsupported`. */
@@ -93,7 +108,9 @@ const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
  * with how they talk to their scanner (`open`, `shut`, `check`, `inspect`, `errorClassOf`); the
  * base gives every driver the same setup, lifecycle, health check, metrics, error mapping and the
  * public operations: `scan` (the content, `inspect`) and `scanObject` (an object a scanning service
- * watches, `inspectObject`). A driver implements one of them or both (`canScan`, `canScanObject`). The lifecycle opens it at bootstrap and closes it at shutdown.
+ * watches, `inspectObject`). A driver implements one of them or both (`canScan`, `canScanObject`).
+ * The lifecycle reads its config at bootstrap and opens it there when it is eager; any other
+ * connection opens on its first scan. It closes at shutdown.
  *
  * It fails closed: a scan that cannot end with a verdict of the scanner throws, it never answers
  * `clean`.
@@ -123,6 +140,21 @@ export abstract class ScannerBase<
     const setup = this.create(name);
     return { configure: (value) => setup.configure(value) };
   }
+
+  /**
+   * What the driver does with its scanner: `outbound` (it only sends the application's scans;
+   * nothing inbound is mounted on it), so a connection opens on its first scan unless it is eager.
+   * Read by `ScannerHost` for its connection (`connections.start` of `@leyyo/core`) and by the
+   * manifest (broker-308).
+   */
+  static direction: ConnectionDirection = 'outbound';
+
+  /**
+   * Whether a connection of the driver opens at start when neither its own `eager` (option or key)
+   * nor `SCANNER_EAGER` says: off, so it opens on its first scan. The memory scanner says `true`:
+   * it opens nothing real, so its `native` reads right after the start.
+   */
+  static defaultEager = false;
 
   /** The name of the connection, unique among the scanner connections of the process. */
   readonly name: string;
@@ -176,7 +208,14 @@ export abstract class ScannerBase<
    * @internal
    */
   get $leyyo(): ScannerBaseLeyyo<O> {
-    this._scannerLeyyo ??= { options: () => this.resolved(), library: this._scannerLibrary };
+    this._scannerLeyyo ??= {
+      options: () => this.resolved(),
+      library: this._scannerLibrary,
+      isEager: () =>
+        this._scannerAreaEager() ??
+        (this.resolved().eager ?? (this.constructor as { defaultEager?: boolean }).defaultEager) ===
+          true,
+    };
     return this._scannerLeyyo;
   }
 
@@ -191,8 +230,8 @@ export abstract class ScannerBase<
         'The native client exists once the connection is open',
         {
           connection: this.name,
-          hint: 'The client of the driver is made when the connection opens: at bootstrap, or by connect().',
-          fix: 'Read native after the application started (in a handler or an @OnReady hook), or await connection.connect() first.',
+          hint: 'The client of the driver is made when the connection opens: at bootstrap when it is eager, else on its first scan, or by connect().',
+          fix: 'Read native after the first scan of the connection, or await connection.connect() first; eager: true (or SCANNER_EAGER=true) opens it at bootstrap.',
         },
       );
     }
@@ -202,6 +241,11 @@ export abstract class ScannerBase<
   /** Whether the connection is open. */
   get isConnected(): boolean {
     return this._native !== undefined;
+  }
+
+  /** What the driver does with its scanner: the `static direction` of its class. */
+  get direction(): ConnectionDirection {
+    return (this.constructor as { direction?: ConnectionDirection }).direction ?? 'outbound';
   }
 
   /** Whether the driver scans content (`scan`): it implements `inspect`. */
@@ -220,8 +264,9 @@ export abstract class ScannerBase<
   }
 
   /**
-   * Opens the connection; the lifecycle calls it at bootstrap, after the config is loaded. Does
-   * nothing when it is open; a call while one opens waits for that one.
+   * Opens the connection: `ScannerHost` calls it at bootstrap for an eager connection, else its
+   * first scan does, after the config is loaded. Does nothing when it is open; a call while one
+   * opens waits for that one.
    * @throws {ScannerUnavailableError} and the other error classes, mapped from the driver's error.
    */
   async connect(): Promise<void> {
@@ -291,13 +336,14 @@ export abstract class ScannerBase<
 
   /**
    * The health check: the driver's cheapest call that proves the scanner answers (clamd's `PING`).
+   * A connection left for its first scan opens first.
    * @throws {ScannerUnavailableError} when the connection is not open, and the other error
    * classes, mapped from the driver's error.
    */
   async ping(): Promise<void> {
     const connection = connections.find('scanner', this.name);
     try {
-      const native = this.getOpenNative('ping');
+      const native = await this.ensureNative('ping');
       try {
         await this.check(native);
       } catch (e) {
@@ -330,7 +376,7 @@ export abstract class ScannerBase<
     const startedAt = performance.now();
     const failure: SourceFailure = { isFailed: false, error: undefined };
     try {
-      const native = this.getOpenNative('scan');
+      const native = await this.ensureNative('scan');
       const content = source instanceof Uint8Array ? source : this._watch(source, failure);
       let finding: ScanFinding;
       try {
@@ -372,7 +418,7 @@ export abstract class ScannerBase<
     const startedAt = performance.now();
     const deadline = Date.now() + waitMs;
     try {
-      const native = this.getOpenNative('scan-object');
+      const native = await this.ensureNative('scan-object');
       let result = await this._lookAt(native, object);
       while (result.verdict === 'pending' && Date.now() < deadline) {
         await sleep(Math.min(pollMs, Math.max(0, deadline - Date.now())));
@@ -499,6 +545,20 @@ export abstract class ScannerBase<
   }
 
   /**
+   * The native client for a scan, opening a connection left for its first scan (`ensureOpen` of
+   * its `connections` entry): concurrent first scans share one open, a failed open fails the scan
+   * and the next one tries again. A connection its host never started (no `connections` entry) or
+   * whose area stopped is not opened here.
+   * @throws {ScannerUnavailableError} when the connection is not open, and the error of its open.
+   */
+  protected async ensureNative(op: string): Promise<N> {
+    if (this._native === undefined) {
+      await connections.find('scanner', this.name)?.ensureOpen();
+    }
+    return this.getOpenNative(op);
+  }
+
+  /**
    * The native client of an open connection.
    * @throws {ScannerUnavailableError} when the connection is not open.
    */
@@ -538,6 +598,11 @@ export abstract class ScannerBase<
   protected readEvent?(event: object): EventFinding | undefined;
   /** The error class of a library error; `undefined` for `ScannerSystemError`. */
   protected abstract errorClassOf(e: unknown): ScannerErrorClass | undefined;
+
+  /** `SCANNER_EAGER`, once the config is loaded. */
+  private _scannerAreaEager(): boolean | undefined {
+    return config.isLoaded ? config.get(ScannerConfig).eager : undefined;
+  }
 
   /**
    * Tells the state of an optional connection the result of a failed call: only an error of the

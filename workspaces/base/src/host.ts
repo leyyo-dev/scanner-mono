@@ -4,9 +4,11 @@ import {
   Injectable,
   logger,
   type Connection,
+  type ConnectionSpec,
   OnBootstrap,
   OnShutdown,
 } from '@leyyo/core';
+import type { ScannerBase } from './base.ts';
 import { ScannerUnavailableError } from './scanner-unavailable.error.ts';
 import { scanners } from './pool.ts';
 
@@ -15,7 +17,8 @@ import { scanners } from './pool.ts';
 const log = logger.named('leyyo.scanner.ScannerHost');
 
 /**
- * Puts the scanner connections into the lifecycle: they open at bootstrap and close at shutdown.
+ * Puts the scanner connections into the lifecycle: an eager connection opens at bootstrap, any
+ * other on its first scan; all close at shutdown.
  * Every connection gets a non-critical health check, `scanner-<name>`, in `healthChecks` of
  * `@leyyo/core`, and `scannerMetrics` measures the scans through `metricFactory`; both report
  * once the application plugs in its infra package. Joins the application when the package is
@@ -24,24 +27,36 @@ const log = logger.named('leyyo.scanner.ScannerHost');
 @Injectable()
 export class ScannerHost {
   /**
-   * Attaches the setups left without `.attach()`, then opens every connection; a required one that
-   * fails stops the start, an optional one (`.optional()`) is tried again in the background.
+   * Attaches the setups left without `.attach()`, reads the config of every attached connection
+   * (a wrong config stops the start, opened or not), then opens the eager ones
+   * (`.configure({ eager: true })`, `SCANNER_<DRIVER>_EAGER`, `SCANNER_EAGER`, the memory scanner
+   * by default). Any other opens on its first scan (its driver loads its library then), and its
+   * health check is `UP` (idle) until then. A required connection that fails to open stops the
+   * start, an optional one (`.optional()`) is tried again in the background.
    */
   @OnBootstrap()
   async connect(): Promise<void> {
     scanners.$leyyo.verify();
-    await Promise.all(
-      scanners.list().map((d) =>
-        connections.open({
-          area: 'scanner',
-          name: d.name,
-          open: () => d.connect(),
-          probe: () => connections.probe(d),
-          unavailable: () => new ScannerUnavailableError({ connection: d.name, op: 'down' }),
-        }),
-      ),
-    );
+    const list = scanners.list();
+    // Read and checked at start, also for a connection that opens later.
+    list.forEach((d) => d.$leyyo.options());
+    const specs = list.map((d) => this._specOf(d));
+    specs.forEach((s) => connections.register(s));
+    await Promise.all(specs.map((s) => connections.start(s)));
     this._registerChecks();
+  }
+
+  /** How `connections` opens a connection, and when (its direction, whether it is eager). */
+  private _specOf(connection: ScannerBase): ConnectionSpec {
+    return {
+      area: 'scanner',
+      name: connection.name,
+      open: () => connection.connect(),
+      probe: () => connections.probe(connection),
+      unavailable: () => new ScannerUnavailableError({ connection: connection.name, op: 'down' }),
+      direction: connection.direction,
+      isEager: connection.$leyyo.isEager(),
+    };
   }
 
   /**
@@ -77,7 +92,7 @@ export class ScannerHost {
     }
   }
 
-  /** The state of a connection for its health check, once it was opened. */
+  /** The state of a connection for its health check, once it was registered. */
   private _connectionOf(name: string): { connection?: Connection } {
     const connection = connections.find('scanner', name);
     return connection === undefined ? {} : { connection };

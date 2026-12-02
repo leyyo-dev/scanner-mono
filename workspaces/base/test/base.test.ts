@@ -87,6 +87,15 @@ describe('scan', () => {
     );
   });
 
+  test('[scanner-t107] a scanner connection is outbound: the static direction of its class, given to connections', async () => {
+    const scanner = FakeScanner.create('out').configure({}).attach();
+    assert.equal(scanner.direction, 'outbound');
+    const host = new ScannerHost();
+    await host.connect();
+    assert.equal(connections.find('scanner', 'out')?.direction, 'outbound');
+    await host.close();
+  });
+
   test('[scanner-t13] an error of the caller stream comes back as it is and leaves the connection up', async () => {
     const scanner = FakeScanner.create('up').configure({}).optional().attach();
     const host = new ScannerHost();

@@ -25,8 +25,8 @@ Stability: stable — follows semantic versioning from 1.0.
 # @leyyo/scanner
 
 The base of the Leyyo platform's virus scanners (`@leyyo/scanner-{driver}`, ClamAV first). A
-scanner connection is named, set up like every Leyyo data source, opens at bootstrap, closes at
-shutdown and is injected into services. Every driver gets the same setup, lifecycle, pool, health
+scanner connection is named, set up like every Leyyo data source, opens on its first scan (at
+bootstrap when it is eager), closes at shutdown and is injected into services. Every driver gets the same setup, lifecycle, pool, health
 check, metrics and errors from here, and one operation: `scan`.
 
 ```ts
@@ -173,7 +173,40 @@ are read at start and the reference names another driver's config. Both carry `a
 `name` (the connection) in their params; `wrong-config` adds `expected` and `actual`, the two config
 classes.
 
-A connection is required unless it says `.optional()`: one that cannot open stops the start. An
+## When a connection opens
+
+A scanner driver only sends scans (`static direction` of `ScannerBase`: `outbound`, the
+`ConnectionDirection` of `@leyyo/core`), so its connection opens on its first `scan`,
+`scanObject` or `ping`, not at bootstrap (`connections.start` of `@leyyo/core`, the leyyo `dsr.3.8`
+rule). Its driver loads its library there (`await import(...)`): importing a driver loads nothing,
+and the cloud drivers re-export their SDK only from their `/sdk` entry.
+
+- The host still reads and checks the config of every connection at bootstrap: a missing or wrong
+  key stops the start, opened or not.
+- Concurrent first scans share one open. One whose open fails fails with the mapped error
+  (`op: 'connect'`), never with `clean`, and the next scan tries again; an optional connection is
+  marked down and tried again in the background.
+- The health check of a connection that never opened answers `UP` with `{ connection: 'idle' }`
+  and asks nothing; after the first scan it asks the scanner.
+- At shutdown only the connections that opened are closed; after it no scan opens one again.
+- `native` before the first scan is a `DeveloperError` (`leyyo.scanner.not-open`); `await
+connection.connect()` opens it by hand. `verdictOf` reads an event and opens nothing.
+- The start logs `connection left for its first use` once per connection, and the first open
+  `connection opened on its first use`.
+
+`eager: true` in `.configure(...)`, the connection's `SCANNER_<DRIVER>_EAGER`
+(`SCANNER_CLAMAV_EAGER`, `SCANNER_CLAMAV_UPLOADS_EAGER`) or `SCANNER_EAGER` for every scanner
+connection (it wins over the other two) opens it at bootstrap again. The memory scanner of
+`/testing` is eager by default; `eager: false` leaves it for its first scan.
+
+**A behaviour change** (sql-22, 2026-12-02): a scanner that is down or a wrong secret no longer
+stops the start; the first scan fails instead (closed: never `clean`). `eager: true` (or
+`SCANNER_EAGER=true`) brings back the failed start.
+
+## Optional connections
+
+A connection is required unless it says `.optional()`: one that cannot open stops the start when
+it is eager, and fails its scans when it opens on its first scan. An
 optional one that cannot open is logged once as down and tried again in the background; its scans
 fail at once with `ScannerUnavailableError` until it is back. Only `ScannerUnavailableError`
 marks a connection down; the other classes fail that scan only.

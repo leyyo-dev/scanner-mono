@@ -71,8 +71,10 @@ its port inside the cluster, never published.
   queues them (`MaxThreads`, `MaxQueue`).
 - **The verdict:** `stream: OK` is `clean`; `stream: <name> FOUND` is `infected` with that threat
   (`Eicar-Test-Signature` for the EICAR test string).
-- **Opening and the health check** send `zPING` and want `PONG`; a clamd that cannot be reached
-  stops the start (or, `.optional()`, is tried again in the background).
+- **Opening and the health check** send `zPING` and want `PONG`. The connection opens on its first
+  scan, so a clamd that cannot be reached fails that scan; with `eager: true`
+  (`SCANNER_CLAMAV_EAGER`) it stops the start (or, `.optional()`, is tried again in the
+  background).
 - `native` is the `ClamdClient` of the connection (`ping()`, `scan(source)`, `address`).
 
 ## Errors

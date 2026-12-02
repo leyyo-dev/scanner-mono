@@ -37,7 +37,9 @@ The AWS driver of the Leyyo scanners (`@leyyo/scanner`): the verdict of
 [GuardDuty Malware Protection for S3](https://docs.aws.amazon.com/guardduty/latest/ug/gdu-malware-protection-s3.html)
 on a stored object, read from the object tag GuardDuty writes after its scan. It scans no content
 (`canScan` is `false`); `scanObject` reads the verdict. It uses the AWS SDK (`@aws-sdk/client-s3`,
-re-exported as `s3`) and the credentials of `@leyyo/cloud-aws`.
+re-exported as `s3` from the `/sdk` entry: `import { s3 } from '@leyyo/scanner-aws/sdk'`) and the
+credentials of `@leyyo/cloud-aws`. The SDK loads when the connection opens, so importing the
+driver loads nothing.
 
 ```ts
 import { scanners } from '@leyyo/scanner';

@@ -69,4 +69,9 @@ export class ScannerAzureConfig
   @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() url: string | undefined;
   /** `SCANNER_AZURE_TIMEOUT_MS`: how long one call may take; 30 s when missing, `0` for no limit. */
   @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
+  /**
+   * `SCANNER_AZURE_EAGER`: whether the connection opens at start; off when missing, so it opens on its first
+   * scan. `SCANNER_EAGER` wins over it.
+   */
+  @Field('boolean | undefined') eager: boolean | undefined;
 }

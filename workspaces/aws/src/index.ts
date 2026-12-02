@@ -11,5 +11,3 @@ export {
   ScannerAwsConfig,
   type ScannerAwsOptions,
 } from './config/aws.config.ts';
-// The AWS S3 SDK of the driver; applications that need its commands import it from here.
-export * as s3 from '@aws-sdk/client-s3';

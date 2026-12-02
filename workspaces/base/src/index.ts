@@ -9,6 +9,7 @@ export {
   type ScannerOptions,
   type ScannerSettings,
 } from './base.ts';
+export { SCANNER_CONFIG, ScannerConfig } from './config/scanner.config.ts';
 export { ScanTooLargeError } from './scan-too-large.error.ts';
 export { ScannerQuotaError } from './scanner-quota.error.ts';
 export { ScannerSystemError } from './scanner-system.error.ts';

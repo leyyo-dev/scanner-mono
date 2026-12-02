@@ -21,7 +21,9 @@ dataSourceContractSuite(9, {
   area: 'scanner',
   tech: 'fake',
   pool: scanners,
-  setup: (name) => FakeScanner.create(name).configure({}),
+  // The contract opens every connection at bootstrap: eager, as before a connection opened on its
+  // first scan (sql-22); the lazy open is covered by lazy.test.ts.
+  setup: (name) => FakeScanner.create(name).configure({ eager: true }),
   bare: (name) => FakeScanner.create(name),
   host: () => new ScannerHost(),
   operate: (connection) => fakeOf(connection).scan(new Uint8Array([1, 2, 3])),

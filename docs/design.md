@@ -7,12 +7,13 @@ kinds (bucket, legacy, graphdb). Decided 2026-11-26.
 ## Connections
 
 - A connection is named and set up the same way for every driver, by the leyyo `dsr` rule:
-  `ScannerClamav.configure(SCANNER_CLAMAV_CONFIG)` reads `SCANNER_CLAMAV_*` at bootstrap,
+  `ScannerClamav.configure(SCANNER_CLAMAV_CONFIG)` reads `SCANNER_CLAMAV_*` at bootstrap (and opens on the first scan),
   `ScannerClamav.named('uploads').configure({ host, port })` takes the options. `.native(...)`
   takes what the driver lets through, `.optional()` lets the start go on without it, `.hook(...)`
   attaches a hook of the connection; `.attach()` is optional.
 - The pool is `scanners` (`get`, `find`, `list`, `hook`), injected with `@InjectScanner`;
-  `ScannerHost` opens every connection at bootstrap and closes it at shutdown. Scanners are data
+  `ScannerHost` reads every config at bootstrap, opens the eager connections there and any other on
+  its first scan (sql-22, `dsr.3.8`), and closes what opened at shutdown. Scanners are data
   sources, not providers (`prv.6.1`): an application may have several, of several drivers.
 - The base holds what every driver shares: the setup, the lifecycle, the state of optional
   connections, the health check, the metrics, the error mapping and `scan` itself. A driver only

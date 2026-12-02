@@ -4,7 +4,8 @@ import { testTool } from '@leyyo/core/testing';
 import { scanners, ScannerSystemError, type ScanObject } from '@leyyo/scanner';
 import { EICAR } from '@leyyo/scanner/testing';
 import { scannerSuite } from '@leyyo/scanner-testing';
-import { azure, SCANNER_AZURE_RESULT_TAG, ScannerAzure } from '@leyyo/scanner-azure';
+import { SCANNER_AZURE_RESULT_TAG, ScannerAzure } from '@leyyo/scanner-azure';
+import { azure } from '@leyyo/scanner-azure/sdk';
 
 // The shared driver tests against a Blob service, run when SCANNER_AZURE_CONNECTION_STRING is set
 // (ly-azurite of the leyyo catalog: its full connection string, BlobEndpoint

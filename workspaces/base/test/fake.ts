@@ -67,14 +67,23 @@ export class FakeScanner extends ScannerBase<FakeClient> {
     return this.resolved();
   }
 
-  protected open(): Promise<FakeClient> {
+  /** When set, `open` waits for it before it gives its client. */
+  openGate: Promise<void> | undefined;
+  /** Every client `open` gave, in order. */
+  readonly openedClients: FakeClient[] = [];
+
+  protected async open(): Promise<FakeClient> {
     if (this.failOpen !== undefined) {
-      return Promise.reject(this.failOpen);
+      throw this.failOpen;
     }
-    return Promise.resolve({ calls: [], read: 0 });
+    await this.openGate;
+    const client: FakeClient = { calls: [], read: 0 };
+    this.openedClients.push(client);
+    return client;
   }
 
-  protected shut(): Promise<void> {
+  protected shut(native: FakeClient): Promise<void> {
+    native.calls.push('shut');
     return Promise.resolve();
   }
 

@@ -16,8 +16,10 @@ in `workspaces/base`; every driver is `@leyyo/scanner-{role}` in `workspaces/{ro
   packages never depend on `@leyyo/app-infra`.
 - `@leyyo/scanner` is a peer dependency of every driver (a `^` range of its version), linked with
   `"*"` as a dev dependency.
-- A driver installs its library alone and re-exports it (`s3` of `@leyyo/scanner-aws`, `azure` and
-  `azureIdentity` of `@leyyo/scanner-azure`); the cloud drivers take their credentials from
+- A driver installs its library alone and re-exports it only from its `/sdk` entry (`s3` of
+  `@leyyo/scanner-aws/sdk`, `azure` and `azureIdentity` of `@leyyo/scanner-azure/sdk`), never from
+  its main entry: it loads it when its connection opens (`await import(...)`, `s3-sdk.ts`,
+  `blob-sdk.ts`) and its sources import only its types; the cloud drivers take their credentials from
   `@leyyo/cloud-aws` / `@leyyo/cloud-azure`, peer dependencies as in leyyo/bucket-mono. The ClamAV driver uses only Node.js
   (`node:net`): clamd's protocol is small and stable, so it installs nothing.
 - Scanners are data sources (the leyyo `dsr` rule): a driver `Scanner{Driver}` extends
@@ -25,6 +27,10 @@ in `workspaces/base`; every driver is `@leyyo/scanner-{role}` in `workspaces/{ro
   `.optional()`, `.attach()`); its config `Scanner{Driver}Config` (`SCANNER_{DRIVER}_*`) is on
   demand, with the host, the port and the credentials `@Sealed()` and the timeouts and sizes open
   (`dsr.9.1`). A driver reads its options when it opens, never in its constructor.
+- A connection opens on its first scan (`static direction` `outbound`, `connections.start`,
+  `dsr.3.8`) unless it is eager (`eager: true`, `SCANNER_<DRIVER>_EAGER`, `SCANNER_EAGER`); `scan`,
+  `scanObject` and `ping` open it (`ensureNative`). The memory scanner is eager by default. A test
+  that needs the connection open at start configures `eager: true`.
 - No package reads environment variables itself.
 - There is no `scanner-contracts` and no `scanner-types`.
 - Inside this repository packages resolve to their source through the `@leyyo/scanner-mono`

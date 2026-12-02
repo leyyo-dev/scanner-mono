@@ -49,4 +49,9 @@ export class ScannerAwsConfig extends awsCredentials.fieldsOf(Object) implements
   @Field('boolean | undefined') @Sealed() forcePathStyle: boolean | undefined;
   /** `SCANNER_AWS_TIMEOUT_MS`: how long one call may take; 30 s when missing, `0` for no limit. */
   @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
+  /**
+   * `SCANNER_AWS_EAGER`: whether the connection opens at start; off when missing, so it opens on its first
+   * scan. `SCANNER_EAGER` wins over it.
+   */
+  @Field('boolean | undefined') eager: boolean | undefined;
 }

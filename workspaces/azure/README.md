@@ -37,8 +37,10 @@ The Azure driver of the Leyyo scanners (`@leyyo/scanner`): the verdict of
 [Microsoft Defender for Storage malware scanning](https://learn.microsoft.com/en-us/azure/defender-for-cloud/introduction-malware-scanning)
 on a stored blob, read from the blob index tag Defender writes after its scan. It scans no content
 (`canScan` is `false`); `scanObject` reads the verdict. It uses `@azure/storage-blob` (re-exported
-as `azure`, `@azure/identity` as `azureIdentity`) and the Entra ID credentials of
-`@leyyo/cloud-azure`.
+as `azure`, `@azure/identity` as `azureIdentity`, both from the `/sdk` entry:
+`import { azure } from '@leyyo/scanner-azure/sdk'`) and the Entra ID credentials of
+`@leyyo/cloud-azure`. The storage library loads when the connection opens, so importing the driver
+loads nothing.
 
 ```ts
 import { scanners } from '@leyyo/scanner';

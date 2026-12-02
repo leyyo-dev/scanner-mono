@@ -11,8 +11,8 @@ import {
   ScannerUnavailableError,
   type ScanObject,
 } from '@leyyo/scanner';
+import { s3 } from '@leyyo/scanner-aws/sdk';
 import {
-  s3,
   SCANNER_AWS_CONFIG,
   SCANNER_AWS_STATUS_TAG,
   ScannerAws,

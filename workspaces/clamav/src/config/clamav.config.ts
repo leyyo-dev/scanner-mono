@@ -47,4 +47,9 @@ export class ScannerClamavConfig implements ScannerClamavOptions {
   @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
   /** `SCANNER_CLAMAV_CHUNK_BYTES`: the largest chunk sent at once; 64 KiB when missing. */
   @Field('leyyo.core.Integer | undefined') chunkBytes: number | undefined;
+  /**
+   * `SCANNER_CLAMAV_EAGER`: whether the connection opens at start; off when missing, so it opens on its first
+   * scan. `SCANNER_EAGER` wins over it.
+   */
+  @Field('boolean | undefined') eager: boolean | undefined;
 }

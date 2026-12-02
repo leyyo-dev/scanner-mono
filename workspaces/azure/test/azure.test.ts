@@ -11,8 +11,8 @@ import {
   ScannerUnavailableError,
   type ScanObject,
 } from '@leyyo/scanner';
+import { azure } from '@leyyo/scanner-azure/sdk';
 import {
-  azure,
   SCANNER_AZURE_CONFIG,
   SCANNER_AZURE_RESULT_TAG,
   ScannerAzure,

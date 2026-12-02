@@ -1,9 +1,4 @@
-import {
-  GetObjectTaggingCommand,
-  HeadBucketCommand,
-  S3Client,
-  type S3ClientConfig,
-} from '@aws-sdk/client-s3';
+import type { S3Client, S3ClientConfig } from '@aws-sdk/client-s3';
 import { DeveloperError, type HookSet } from '@leyyo/core';
 import { awsCredentials } from '@leyyo/cloud-aws';
 import {
@@ -21,6 +16,7 @@ import {
   type ScannerSettings,
 } from '@leyyo/scanner';
 import { ScannerAwsConfig, type ScannerAwsOptions } from './config/aws.config.ts';
+import { s3Sdk } from './s3-sdk.ts';
 
 /**
  * The S3 object tag GuardDuty Malware Protection for S3 writes on every object it scanned, when
@@ -133,6 +129,8 @@ export class ScannerAws extends ScannerBase<S3Client, ScannerAwsOptions> {
    * credential options don't fit together.
    */
   protected async open(): Promise<S3Client> {
+    // The SDK loads with the first open, so importing the driver loads nothing.
+    const { S3Client } = await s3Sdk.client();
     const client = new S3Client(this._configOf());
     try {
       await this._checkBucket(client, 'connect');
@@ -158,6 +156,7 @@ export class ScannerAws extends ScannerBase<S3Client, ScannerAwsOptions> {
    */
   private async _checkBucket(native: S3Client, op: string): Promise<void> {
     const bucket = this.resolved().bucket;
+    const { HeadBucketCommand } = await s3Sdk.client();
     try {
       await this._bounded((o) => native.send(new HeadBucketCommand({ Bucket: bucket }), o));
     } catch (e) {
@@ -182,6 +181,7 @@ export class ScannerAws extends ScannerBase<S3Client, ScannerAwsOptions> {
     object: ScanObject,
   ): Promise<ScanFinding> {
     let tags: readonly { Key?: string | undefined; Value?: string | undefined }[];
+    const { GetObjectTaggingCommand } = await s3Sdk.client();
     try {
       const answer = await this._bounded((o) =>
         native.send(

@@ -1,8 +1,4 @@
-import {
-  AnonymousCredential,
-  BlobServiceClient,
-  type StoragePipelineOptions,
-} from '@azure/storage-blob';
+import type { BlobServiceClient, StoragePipelineOptions } from '@azure/storage-blob';
 import { DeveloperError, type HookSet } from '@leyyo/core';
 import { azureCredentials } from '@leyyo/cloud-azure';
 import {
@@ -24,6 +20,7 @@ import {
   type ScannerAzureConf,
   type ScannerAzureOptions,
 } from './config/azure.config.ts';
+import { blobSdk } from './blob-sdk.ts';
 
 /**
  * The blob index tag Microsoft Defender for Storage malware scanning writes on every blob it
@@ -176,6 +173,8 @@ export class ScannerAzure extends ScannerBase<
     this._timeoutOf();
     const pipeline = (this.library as ScannerAzureNative | undefined) ?? {};
     const account = this._account();
+    // The library loads with the first open, so importing the driver loads nothing.
+    const { AnonymousCredential, BlobServiceClient } = await blobSdk.storage();
     let client: BlobServiceClient;
     if (account.connectionString !== undefined) {
       client = BlobServiceClient.fromConnectionString(account.connectionString, pipeline);

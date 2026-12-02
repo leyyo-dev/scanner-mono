@@ -4,7 +4,8 @@ import { testTool } from '@leyyo/core/testing';
 import { scanners, ScannerSystemError, type ScanObject } from '@leyyo/scanner';
 import { EICAR } from '@leyyo/scanner/testing';
 import { scannerSuite } from '@leyyo/scanner-testing';
-import { s3, SCANNER_AWS_STATUS_TAG, ScannerAws } from '@leyyo/scanner-aws';
+import { SCANNER_AWS_STATUS_TAG, ScannerAws } from '@leyyo/scanner-aws';
+import { s3 } from '@leyyo/scanner-aws/sdk';
 
 // The shared driver tests against an S3 API, run when SCANNER_AWS_BUCKET is set (ly-minio of the
 // leyyo catalog: SCANNER_AWS_ENDPOINT=http://localhost:39000 with its keys); skipped otherwise
