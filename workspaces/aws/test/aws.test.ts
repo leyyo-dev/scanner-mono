@@ -6,6 +6,7 @@ import {
   connections,
   DeveloperError,
   envSource,
+  logger,
   registry,
   Sealed,
   transportPolicy,
@@ -227,6 +228,31 @@ describe('errors', () => {
     const error = await testTool.rejectionOf(scanner.scanObject(object));
     assert.ok(error instanceof ScannerTimeoutError);
     await scanner.close();
+  });
+
+  test('[scanner-t120] the fields of the SDK error are sensitive values of the mapped error, never in its params, its JSON or a log line', () => {
+    const scanner = ScannerAws.create().configure({ bucket: 'uploads' }).attach();
+    const original = Object.assign(sdkError('AccessDenied', 403), {
+      $metadata: { httpStatusCode: 403, requestId: 'request-id-secret' },
+      $response: { headers: { authorization: 'AWS4-HMAC-SHA256 signature-secret' } },
+    });
+    const mapped = scanner.mapError(original, 'scan-object');
+    testMatch.like(mapped.sensitive, {
+      $metadata: { requestId: 'request-id-secret' },
+      $response: { headers: { authorization: 'AWS4-HMAC-SHA256 signature-secret' } },
+    });
+    testMatch.same(mapped.params, { connection: 'main', op: 'scan-object' });
+    const lines = logger.$testCapture();
+    try {
+      logger.error('the scan failed', mapped);
+      for (const text of [JSON.stringify(mapped), JSON.stringify(lines)]) {
+        assert.ok(!text.includes('request-id-secret'), text);
+        assert.ok(!text.includes('signature-secret'), text);
+      }
+      assert.equal(lines.length, 1);
+    } finally {
+      logger.$testReset();
+    }
   });
 });
 

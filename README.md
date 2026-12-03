@@ -27,11 +27,11 @@
 
 Virus scanning of the Leyyo platform for Node.js: the scanner base and its drivers. A scanner
 connection is named, set up the same way for every scanner, opens on its first scan (at bootstrap
-when it is eager) and closes at shutdown, and is injected into services. Content is scanned as bytes or as a stream through one
-API, `scanners.scan(...)` asks every attached scanner and merges their verdicts, and the
-`IsVirusFree` validator refuses content that is infected or was never scanned. Every failure
-throws; nothing is ever taken as clean without a scanner's verdict. Each workspace versions on its
-own. The design is in `docs/design.md`.
+when it is eager) and closes at shutdown, and is injected into services. Content is scanned as bytes
+or as a stream through one API, `scanners.scan(...)` asks every attached scanner and merges their
+verdicts, and the `IsVirusFree` validator refuses content that is infected or was never scanned
+(scanner-t25, scanner-t26). Every failure throws; nothing is ever taken as clean without a scanner's
+verdict. Each workspace versions on its own. The design is in `docs/design.md`.
 
 | Workspace | Folder               | Package                  | What it is                                                         |
 | --------- | -------------------- | ------------------------ | ------------------------------------------------------------------ |

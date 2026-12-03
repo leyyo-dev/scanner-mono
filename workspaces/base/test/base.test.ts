@@ -1,5 +1,8 @@
 import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { connections } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
@@ -110,5 +113,31 @@ describe('scan', () => {
     assert.equal(connections.find('scanner', 'up')?.isUp, true);
     assert.equal(await scanner.scan(new Uint8Array([1])).then((r) => r.verdict), 'clean');
     await host.close();
+  });
+});
+
+describe('dependencies', () => {
+  test('[scanner-t123] @leyyo/scanner never depends on @leyyo/app-infra: no entry in package.json, no import in src', () => {
+    const root = fileURLToPath(new URL('..', import.meta.url));
+    const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    for (const section of [
+      'dependencies',
+      'devDependencies',
+      'peerDependencies',
+      'optionalDependencies',
+    ]) {
+      const names = Object.keys((manifest[section] as Record<string, string> | undefined) ?? {});
+      assert.ok(!names.includes('@leyyo/app-infra'), section);
+    }
+    const sources = readdirSync(join(root, 'src'), { recursive: true, encoding: 'utf8' }).filter(
+      (f) => f.endsWith('.ts'),
+    );
+    assert.ok(sources.length > 0);
+    for (const file of sources) {
+      assert.ok(!readFileSync(join(root, 'src', file), 'utf8').includes('@leyyo/app-infra'), file);
+    }
   });
 });

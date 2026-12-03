@@ -163,7 +163,7 @@ app.post('/events/malware', async (req, res) => {
 
 Only `ScannerUnavailableError` marks the connection down. The fields of the library's errors (its
 request, with a SAS in the URL) are kept as sensitive values of the error, never in its params or a
-log line.
+log line (scanner-t121).
 
 ## Tests
 

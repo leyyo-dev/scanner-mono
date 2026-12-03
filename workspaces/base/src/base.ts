@@ -52,8 +52,8 @@ export const SCANNER_DEFAULT_NAME = 'main';
 
 /**
  * The options every driver shares; a driver's options extend them. The timeout has a default of
- * the driver (its README gives it): a generous ceiling that only stops waiting forever on a scanner
- * that went silent, never one that cuts a normal scan short. `0` turns it off.
+ * the driver (its README gives it): a generous ceiling meant only to stop waiting forever on a
+ * scanner that went silent, not to bound the length of a scan. `0` turns it off.
  */
 export interface ScannerOptions {
   /** How long the scanner may stay silent in a scan or a ping; the driver's default when missing. */

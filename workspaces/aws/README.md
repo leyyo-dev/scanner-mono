@@ -109,8 +109,8 @@ objects would. Every exception is warned about once and listed in the health out
 
 The values are those of the
 [GuardDuty documentation](https://docs.aws.amazon.com/guardduty/latest/ug/monitoring-malware-protection-s3-scans-gdu.html).
-A skipped or failed scan is never clean. GuardDuty's names of the threats are in its finding and in
-its EventBridge event, which the driver reads too (next section).
+A skipped or failed scan is never clean (scanner-t60, scanner-t95). GuardDuty's names of the threats
+are in its finding and in its EventBridge event, which the driver reads too (next section).
 
 ## The EventBridge event
 
@@ -157,8 +157,8 @@ A Lambda target gets the event itself: `export const handler = (event) => scanne
 | refused, reset, unknown host                                               | `ScannerUnavailableError`                          |
 | anything else, refusals of IAM and bad keys too                            | `ScannerSystemError`                               |
 
-Only `ScannerUnavailableError` marks the connection down. The fields of the SDK's errors are kept
-as sensitive values of the error, never in its params or a log line.
+Only `ScannerUnavailableError` marks the connection down. The fields of the SDK's errors are kept as
+sensitive values of the error, never in its params or a log line (scanner-t120).
 
 ## Tests
 

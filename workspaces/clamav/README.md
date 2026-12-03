@@ -79,11 +79,11 @@ warned about once and listed in the health output (`transport-exceptions`).
 
 ## How it scans
 
-- **One TCP connection per scan.** `scan` connects, sends `zINSTREAM`, then the content in chunks
-  of a 4-byte big-endian length and at most `chunkBytes` bytes (never a chunk of length 0, which
-  would end the content), then a chunk of length 0, and reads clamd's answer. A stream is sent
-  while it is read, so a large upload is never held in memory. Many scans run at once; clamd
-  queues them (`MaxThreads`, `MaxQueue`).
+- **One TCP connection per scan.** `scan` connects, sends `zINSTREAM`, then the content in chunks of
+  a 4-byte big-endian length and at most `chunkBytes` bytes (never a chunk of length 0, which would
+  end the content; scanner-t31), then a chunk of length 0, and reads clamd's answer. A stream is
+  sent while it is read, so a large upload is never held in memory (scanner-t124). Many scans run at
+  once; clamd queues them (`MaxThreads`, `MaxQueue`).
 - **The verdict:** `stream: OK` is `clean`; `stream: <name> FOUND` is `infected` with that threat
   (`Eicar-Test-Signature` for the EICAR test string).
 - **Opening and the health check** send `zPING` and want `PONG`. The connection opens on its first
@@ -106,7 +106,7 @@ None of them answers `clean`. A connection that drops while the content is sent 
 `ScannerSystemError`, not `ScannerUnavailableError`: clamd closes the connection when the content
 passes its limit, so such a drop does not mark the connection down; a clamd that is really gone
 refuses the next scan. The content never goes into a log or an error; `ScannerSystemError` carries
-clamd's answer (`answer`), which never holds content.
+clamd's answer (`answer`), which never holds content (scanner-t36, scanner-t125).
 
 `timeoutMs` is how long clamd may stay silent (Node's socket timeout): while connecting, while it
 reads the content and between the last byte and its answer. Its default, 120 seconds, is clamd's

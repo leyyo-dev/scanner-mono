@@ -6,6 +6,7 @@ import {
   connections,
   DeveloperError,
   envSource,
+  logger,
   registry,
   Sealed,
   transportPolicy,
@@ -191,6 +192,30 @@ describe('errors', () => {
     // The fields of the library's error (its request, with a SAS in the URL) never reach the params.
     const mapped = scanner.mapError(restError('AuthenticationFailed', 403), 'scan-object');
     testMatch.same(mapped.params, { connection: 'main', op: 'scan-object' });
+  });
+
+  test('[scanner-t121] the fields of the library error (its request with a SAS) are sensitive values of the mapped error, never in its params, its JSON or a log line', () => {
+    const scanner = ScannerAzure.create()
+      .configure({ container: 'uploads', connectionString: DEV })
+      .attach();
+    const original = Object.assign(restError('AuthenticationFailed', 403), {
+      request: { url: 'https://acct.blob.core.windows.net/uploads/a.png?sv=2024&sig=sas-secret' },
+    });
+    const mapped = scanner.mapError(original, 'scan-object');
+    testMatch.like(mapped.sensitive, {
+      request: { url: 'https://acct.blob.core.windows.net/uploads/a.png?sv=2024&sig=sas-secret' },
+    });
+    testMatch.same(mapped.params, { connection: 'main', op: 'scan-object' });
+    const lines = logger.$testCapture();
+    try {
+      logger.error('the scan failed', mapped);
+      for (const text of [JSON.stringify(mapped), JSON.stringify(lines)]) {
+        assert.ok(!text.includes('sas-secret'), text);
+      }
+      assert.equal(lines.length, 1);
+    } finally {
+      logger.$testReset();
+    }
   });
 
   test('[scanner-t76] opening checks the watched container: a missing one is ScannerSystemError container-not-found', async () => {

@@ -1,6 +1,6 @@
 import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, connections, testResets } from '@leyyo/core';
+import { config, connections, logger, testResets } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { ScannerHost, ScannerUnavailableError, scanners } from '@leyyo/scanner';
 import { ScannerMemory } from '@leyyo/scanner/testing';
@@ -158,5 +158,32 @@ describe('a scanner connection opened on its first scan', () => {
     // The area stopped: its connections never open again.
     await assert.rejects(idle.scan(bytes), ScannerUnavailableError);
     assert.equal(idle.openedClients.length, 0);
+  });
+
+  test('[scanner-t122] the start logs a connection left for its first use once per connection, and its first open once', async () => {
+    const lines = logger.$testCapture();
+    try {
+      config.load({ sources: [testTool.source()] });
+      const uploads = FakeScanner.create('uploads').configure({}).attach();
+      const avatars = FakeScanner.create('avatars').configure({}).attach();
+      const host = new ScannerHost();
+      await host.connect();
+      const left = lines.filter((l) => l.message === 'connection left for its first use');
+      testMatch.same(
+        left.map((l) => l.fields?.['connection']),
+        ['uploads', 'avatars'],
+      );
+      await Promise.all([uploads.scan(bytes), uploads.scan(bytes)]);
+      await uploads.scan(bytes);
+      await avatars.scan(bytes);
+      const opened = lines.filter((l) => l.message === 'connection opened on its first use');
+      testMatch.same(
+        opened.map((l) => l.fields?.['connection']),
+        ['uploads', 'avatars'],
+      );
+      await host.close();
+    } finally {
+      logger.$testReset();
+    }
   });
 });

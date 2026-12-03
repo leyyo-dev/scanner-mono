@@ -4,6 +4,7 @@ import {
   config,
   connections,
   DeveloperError,
+  logger,
   registry,
   Sealed,
   transportPolicy,
@@ -100,6 +101,24 @@ describe('scans against a fake clamd', () => {
     await scanner.close();
   });
 
+  test('[scanner-t124] a stream is sent while it is read: clamd has a chunk before the next one is read', async () => {
+    const scanner = await opened({ chunkBytes: 4 });
+    const seen: number[] = [];
+    // Each chunk is read only once clamd holds every chunk before it: a driver that collected
+    // the stream before sending it would never get past the first one.
+    async function* paced(): AsyncGenerator<Uint8Array> {
+      for (const [index, part] of ['abcd', 'efgh', 'ijkl'].entries()) {
+        await testTool.until(() => (clamd.streams[0]?.chunks.length ?? 0) >= index);
+        seen.push(clamd.streams[0]?.chunks.length ?? 0);
+        yield bytesOf(part);
+      }
+    }
+    assert.equal((await scanner.scan(paced())).verdict, 'clean');
+    assert.deepEqual(seen, [0, 1, 2]);
+    assert.equal(clamd.streams[0]?.content.toString(), 'abcdefghijkl');
+    await scanner.close();
+  });
+
   test('[scanner-t32] content past the size limit is ScanTooLargeError; the connection stays up', async () => {
     const scanner = ScannerClamav.create('big')
       .configure({ host: '127.0.0.1', port: clamd.port, chunkBytes: 1024 })
@@ -160,6 +179,31 @@ describe('scans against a fake clamd', () => {
       .configure({ host: '127.0.0.1', port: clamd.port })
       .attach();
     await assert.rejects(other.connect(), ScannerSystemError);
+  });
+
+  test('[scanner-t125] the content reaches no log line and no error, whatever the scan ends with', async () => {
+    const lines = logger.$testCapture();
+    try {
+      const scanner = await opened({ chunkBytes: 8 });
+      const content = 'top-secret-content VIRUS';
+      await scanner.scan(bytesOf(content));
+      clamd.behaviour = { answer: () => 'stream: odd answer ERROR' };
+      const failed = await testTool.rejectionOf(scanner.scan(bytesOf(content)));
+      clamd.behaviour = { maxBytes: 8 };
+      const tooLarge = await testTool.rejectionOf(scanner.scan(bytesOf(content)));
+      clamd.behaviour = {};
+      await scanner.close();
+      for (const error of [failed, tooLarge]) {
+        assert.ok(error instanceof ScannerSystemError || error instanceof ScanTooLargeError);
+        logger.error('the scan failed', error);
+        const text = `${JSON.stringify(error)} ${JSON.stringify(error.params)} ${error.message}`;
+        assert.ok(!text.includes('top-secret'), text);
+      }
+      assert.ok(lines.length > 0);
+      assert.ok(!JSON.stringify(lines).includes('top-secret'));
+    } finally {
+      logger.$testReset();
+    }
   });
 
   test('[scanner-t37] an error of the caller stream comes back as it is', async () => {
