@@ -60,7 +60,8 @@ GuardDuty writes no tag and every object stays `pending`. The role of the connec
 
 ## Options
 
-`.configure(...)` takes `bucket` (required), `region`, `endpoint`, `forcePathStyle`, `timeoutMs`
+`.configure(...)` takes `bucket` (required), `region`, `endpoint`, `forcePathStyle`, `insecure` (the
+exception from the transport policy, `{ reason }`; see below), `timeoutMs`
 and the credential fields of `@leyyo/cloud-aws` (`accessKeyId`, `secretAccessKey`, `sessionToken`,
 `profile`, `roleArn`, `roleSessionName`, `externalId`, `webIdentityTokenFile`); without them the
 SDK's default chain (environment, profile, IRSA, instance role). `.native(...)` takes the other
@@ -72,12 +73,24 @@ client options of the AWS SDK (`maxAttempts`, `requestHandler`, ...).
 | `SCANNER_AWS_REGION`, else `AWS_REGION`                                                              | `region`          | the SDK's lookup   | never (sealed)                     |
 | `SCANNER_AWS_ENDPOINT`, else `AWS_ENDPOINT_URL_S3` or `AWS_ENDPOINT_URL`                             | `endpoint`        | AWS's own          | never (sealed)                     |
 | `SCANNER_AWS_FORCE_PATH_STYLE`                                                                       | `forcePathStyle`  | virtual-host style | never (sealed)                     |
+| `SCANNER_AWS_INSECURE_REASON`                                                                        | `insecure.reason` | none               | never (sealed)                     |
 | `SCANNER_AWS_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY`, `_SESSION_TOKEN`                                  | the keys          | the default chain  | never (sealed, secret)             |
 | `SCANNER_AWS_PROFILE`, `_ROLE_ARN`, `_ROLE_SESSION_NAME`, `_EXTERNAL_ID`, `_WEB_IDENTITY_TOKEN_FILE` | the other sources | none               | never (sealed)                     |
 | `SCANNER_AWS_TIMEOUT_MS`                                                                             | `timeoutMs`       | 30000 (`0`: none)  | a tuning field; applies on restart |
 
 A connection named `archive` reads `SCANNER_AWS_ARCHIVE_*`. `bucket` is the bucket the health check
 asks for (`HeadBucket`); every `scanObject` call names its own bucket in the object.
+
+An `endpoint` is reported to the transport policy of `@leyyo/core` (`transportPolicy`, kind `aws`,
+common-1660) when the connection opens; without one the SDK goes to AWS's own https endpoint and
+nothing is reported. An `https://` endpoint goes anywhere, a loopback one (`http://localhost:9000`,
+a MinIO on the machine) too. **Behaviour change (2026-12-03):** an `http://` endpoint off loopback
+now fails the open with `leyyo.core.transport.refused`, in every environment, unless the connection
+has an exception with its reason, `insecure: { reason }` or `SCANNER_AWS_INSECURE_REASON` (required
+in `staging` and `production`), or its host is in the trusted network of the deployment
+(`TRANSPORT_TRUSTED_HOSTS`). Requests are signed, so the secret never travels; the content of the
+objects would. Every exception is warned about once and listed in the health output
+(`transport-exceptions`).
 
 ## The verdict
 

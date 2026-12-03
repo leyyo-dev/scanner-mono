@@ -1,7 +1,15 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import type { BaseError } from '@leyyo/core';
-import { config, connections, envSource, registry, Sealed } from '@leyyo/core';
+import {
+  config,
+  connections,
+  DeveloperError,
+  envSource,
+  registry,
+  Sealed,
+  transportPolicy,
+} from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   scanners,
@@ -281,8 +289,94 @@ describe('setup', () => {
       .map((e) => e.member)
       .sort();
     assert.ok(!sealed.includes('timeoutMs'));
-    for (const field of ['connectionString', 'container', 'url', 'tenantId', 'clientSecret']) {
+    for (const field of [
+      'connectionString',
+      'container',
+      'url',
+      'tenantId',
+      'clientSecret',
+      'insecure',
+    ]) {
       assert.ok(sealed.includes(field), field);
     }
+  });
+});
+
+describe('transport policy (common-1660)', () => {
+  afterEach(() => {
+    config.$testReset();
+    transportPolicy.$testReset();
+    vi.restoreAllMocks();
+  });
+
+  /** Loads a config of `environment` with `values`. */
+  const load = (environment: string, values: Record<string, string> = {}): void => {
+    config.load({ sources: [testTool.source({ DEPLOY_ENV: environment, ...values })] });
+  };
+
+  const PLAIN =
+    'DefaultEndpointsProtocol=http;AccountName=acme;AccountKey=a2V5;EndpointSuffix=core.windows.net';
+
+  test('[scanner-t116] an http blob endpoint off loopback is refused in production, from a URL or a connection string; https and Azurite go', async () => {
+    load('production');
+    fakeBlob(tagged());
+    for (const [name, options] of [
+      ['url', { url: 'http://acme.blob.core.windows.net/?sv=1&sig=x' }],
+      ['string', { connectionString: PLAIN }],
+      [
+        'endpoint',
+        {
+          connectionString:
+            'BlobEndpoint=http://blob.corp.example;SharedAccessSignature=sv=1&sig=x',
+        },
+      ],
+    ] as const) {
+      const scanner = ScannerAzure.create(name)
+        .configure({ container: 'uploads', ...options })
+        .attach();
+      const error = await testTool.rejectionOf(scanner.connect());
+      assert.ok(error instanceof DeveloperError);
+      assert.equal(error.code, 'leyyo.core.transport.refused');
+      testMatch.like(error.params, { kind: 'azure', name, tls: 'none', hasCredentials: true });
+      // The SAS and the key never reach the report.
+      assert.ok(!JSON.stringify(error.params).includes('sig='), name);
+    }
+    for (const [name, options] of [
+      ['https', { url: 'https://acme.blob.core.windows.net/?sv=1&sig=x' }],
+      ['azurite', { connectionString: DEV }],
+    ] as const) {
+      const scanner = ScannerAzure.create(name)
+        .configure({ container: 'uploads', ...options })
+        .attach();
+      await scanner.connect();
+      await scanner.close();
+    }
+    testMatch.same(transportPolicy.exceptions(), []);
+  });
+
+  test('[scanner-t117] an exception from the options or SCANNER_AZURE_INSECURE_REASON lets an http endpoint through; a blank reason is refused in production', async () => {
+    load('production', {
+      SCANNER_AZURE_CONTAINER: 'uploads',
+      SCANNER_AZURE_CONNECTION_STRING: PLAIN,
+      SCANNER_AZURE_INSECURE_REASON: 'storage proxy on a closed network',
+    });
+    fakeBlob(tagged());
+    const main = ScannerAzure.configure(SCANNER_AZURE_CONFIG).attach();
+    await main.connect();
+    await main.close();
+    testMatch.like(transportPolicy.exceptions(), [
+      {
+        kind: 'azure',
+        name: 'main',
+        address: 'http://acme.blob.core.windows.net',
+        tls: 'none',
+        reason: 'storage proxy on a closed network',
+      },
+    ]);
+    const blank = ScannerAzure.create('blank')
+      .configure({ container: 'uploads', connectionString: PLAIN, insecure: { reason: '' } })
+      .attach();
+    const error = await testTool.rejectionOf(blank.connect());
+    assert.equal((error as DeveloperError).code, 'leyyo.core.transport.no-reason');
   });
 });

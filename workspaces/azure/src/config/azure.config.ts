@@ -1,6 +1,13 @@
 import type { TokenCredential } from '@azure/identity';
 import type { AnonymousCredential, StorageSharedKeyCredential } from '@azure/storage-blob';
-import { Config, Field, Sealed, Secret } from '@leyyo/core';
+import {
+  Config,
+  Field,
+  Sealed,
+  Secret,
+  TransportInsecureConfig,
+  type TransportInsecure,
+} from '@leyyo/core';
 import { azureCredentials, type AzureCredentialsOptions } from '@leyyo/cloud-azure';
 import type { ScannerOptions } from '@leyyo/scanner';
 import { FQN } from '../namespace.ts';
@@ -33,6 +40,15 @@ export interface ScannerAzureConf extends ScannerOptions, AzureCredentialsOption
   readonly url?: string | undefined;
   /** How long one call to the account may take: 30 seconds when missing, `0` for no limit. */
   readonly timeoutMs?: number | undefined;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660): off loopback the
+   * account's blob endpoint (of `url`, or of the connection string: its `BlobEndpoint`, else
+   * `DefaultEndpointsProtocol`) is `https://`; an `http://` one is reached only with
+   * `insecure: { reason }` or from the trusted network of the deployment
+   * (`TRANSPORT_TRUSTED_HOSTS`). Azurite on loopback needs none. The reason is required in
+   * `staging` and `production`.
+   */
+  readonly insecure?: TransportInsecure | undefined;
 }
 
 /** The options of an Azure scanner connection: those of the config and a credential object. */
@@ -67,6 +83,8 @@ export class ScannerAzureConfig
     string | undefined;
   /** `SCANNER_AZURE_URL`: the blob endpoint, instead of a connection string; it may hold a SAS. */
   @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() url: string | undefined;
+  /** `SCANNER_AZURE_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
   /** `SCANNER_AZURE_TIMEOUT_MS`: how long one call may take; 30 s when missing, `0` for no limit. */
   @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
   /**

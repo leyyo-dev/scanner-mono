@@ -1,4 +1,11 @@
-import { Config, Field, Port, Sealed } from '@leyyo/core';
+import {
+  Config,
+  Field,
+  Port,
+  Sealed,
+  TransportInsecureConfig,
+  type TransportInsecure,
+} from '@leyyo/core';
 import type { ScannerOptions } from '@leyyo/scanner';
 import { FQN } from '../namespace.ts';
 
@@ -17,6 +24,14 @@ export interface ScannerClamavOptions extends ScannerOptions {
   readonly host: string;
   /** clamd's TCP port; `3310` when missing. */
   readonly port?: number | undefined;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660): clamd speaks plain TCP
+   * (no TLS), so the content goes in plain text; a clamd off loopback (`localhost`, `127.0.0.1`,
+   * `::1`: a sidecar, a container on the machine) is reached only with `insecure: { reason }` or
+   * from the trusted network of the deployment (`TRANSPORT_TRUSTED_HOSTS`). The reason is required
+   * in `staging` and `production`.
+   */
+  readonly insecure?: TransportInsecure | undefined;
   /**
    * How long clamd may stay silent: while connecting, while it reads the content, and between the
    * last byte and its answer; 120 seconds when missing (clamd's own `ReadTimeout`), `0` for no
@@ -43,6 +58,8 @@ export class ScannerClamavConfig implements ScannerClamavOptions {
   @Field('leyyo.core.PlainText') @Sealed() host!: string;
   /** `SCANNER_CLAMAV_PORT`: clamd's TCP port; `3310` when missing. */
   @Field('leyyo.core.Integer | undefined') @Port() @Sealed() port: number | undefined;
+  /** `SCANNER_CLAMAV_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
   /** `SCANNER_CLAMAV_TIMEOUT_MS`: how long clamd may stay silent; 120 s when missing, `0` for no limit. */
   @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
   /** `SCANNER_CLAMAV_CHUNK_BYTES`: the largest chunk sent at once; 64 KiB when missing. */

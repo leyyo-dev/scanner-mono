@@ -68,7 +68,8 @@ tag is written and every blob stays `pending`. The identity of the connection ne
 `url` with a SAS, with `credential` of the code, or with the Entra ID fields of
 `@leyyo/cloud-azure`: `tenantId`, `clientId`, `clientSecret`, `clientCertificatePath`,
 `clientCertificatePassword`, `federatedTokenFile`, `managedIdentityClientId`, `authorityHost`;
-`DefaultAzureCredential` without any) and `timeoutMs`. More than one way (a connection string
+`DefaultAzureCredential` without any), `insecure` (the exception from the transport policy,
+`{ reason }`; see below) and `timeoutMs`. More than one way (a connection string
 with a `url`, a SAS with a credential, ...), or none, is a `DeveloperError` at open
 (`leyyo.scanner.azure.repeated-credential`, `.missing-account`).
 `.native(...)` takes the pipeline options of the client (retries, proxy, user agent).
@@ -79,11 +80,23 @@ with a `url`, a SAS with a credential, ...), or none, is a `DeveloperError` at o
 | `SCANNER_AZURE_CONNECTION_STRING`            | `connectionString`  | none                     | never (sealed, secret)             |
 | `SCANNER_AZURE_URL`                          | `url`               | none                     | never (sealed, secret)             |
 | `SCANNER_AZURE_TENANT_ID`, `_CLIENT_ID`, ... | the Entra ID fields | `DefaultAzureCredential` | never (sealed; secrets secret)     |
+| `SCANNER_AZURE_INSECURE_REASON`              | `insecure.reason`   | none                     | never (sealed)                     |
 | `SCANNER_AZURE_TIMEOUT_MS`                   | `timeoutMs`         | 30000 (`0`: none)        | a tuning field; applies on restart |
 
 A connection named `archive` reads `SCANNER_AZURE_ARCHIVE_*`. The Azure library reads no variable of
 its own, so there are no aliases. `container` is the container the health check asks for; every
 `scanObject` call names its own container in the object's `bucket`.
+
+The account's blob endpoint (of `url`, or of the connection string: its `BlobEndpoint`, else its
+`DefaultEndpointsProtocol` and account) is reported to the transport policy of `@leyyo/core`
+(`transportPolicy`, kind `azure`, common-1660) when the connection opens, without its SAS. An
+`https://` endpoint goes anywhere; Azurite (`UseDevelopmentStorage=true`, `127.0.0.1`) is loopback.
+**Behaviour change (2026-12-03):** an `http://` endpoint off loopback
+(`DefaultEndpointsProtocol=http`) now fails the open with `leyyo.core.transport.refused`, in every
+environment, unless the connection has an exception with its reason, `insecure: { reason }` or
+`SCANNER_AZURE_INSECURE_REASON` (required in `staging` and `production`), or its host is in the
+trusted network of the deployment (`TRANSPORT_TRUSTED_HOSTS`). Every exception is warned about once
+and listed in the health output (`transport-exceptions`).
 
 ## The verdict
 

@@ -18,6 +18,16 @@ kinds (bucket, legacy, graphdb). Decided 2026-11-26.
 - The base holds what every driver shares: the setup, the lifecycle, the state of optional
   connections, the health check, the metrics, the error mapping and `scan` itself. A driver only
   opens its client, pings and scans (`inspect`), and maps its library's errors.
+- The transport policy of `@leyyo/core` (common-1660, 2026-12-03): every driver reports its
+  connection to `transportPolicy.check` when it opens (on its first scan, or at start when it is
+  eager): off loopback it needs verified TLS unless the connection has `insecure: { reason }`
+  (`SCANNER_<DRIVER>_INSECURE_REASON`, sealed) or its host is in the trusted network
+  (`TRANSPORT_TRUSTED_HOSTS`). No driver reads the environment for it. ClamAV reports `host:port`
+  as `none` (clamd has no TLS), so a clamd off loopback needs the exception; Azure reports the
+  account's blob endpoint (of `url`, or of the connection string: `BlobEndpoint`, else
+  `DefaultEndpointsProtocol` and the account; Azurite is loopback), `http://` as `none`; AWS
+  reports an `endpoint` when one is given (`http://` as `none`), nothing for AWS's own https
+  endpoint. The kinds are the drivers' `tech` (`clamav`, `azure`, `aws`).
 
 ## Scanning
 

@@ -1,6 +1,13 @@
-import { afterAll, afterEach, beforeAll, describe, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, connections, registry, Sealed } from '@leyyo/core';
+import {
+  config,
+  connections,
+  DeveloperError,
+  registry,
+  Sealed,
+  transportPolicy,
+} from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   scanners,
@@ -122,8 +129,12 @@ describe('scans against a fake clamd', () => {
   });
 
   test('[scanner-t34] an unknown host is ScannerUnavailableError', async () => {
-    const scanner = ScannerClamav.create('dns').configure({ host: 'clamd.invalid' }).attach();
+    const scanner = ScannerClamav.create('dns')
+      // Off loopback the transport policy wants an exception for clamd's plain TCP.
+      .configure({ host: 'clamd.invalid', insecure: { reason: 'an unknown host under test' } })
+      .attach();
     await assert.rejects(scanner.connect(), ScannerUnavailableError);
+    transportPolicy.$testReset();
   });
 
   test('[scanner-t35] a clamd that does not answer in time is ScannerTimeoutError, never clean', async () => {
@@ -213,11 +224,71 @@ describe('config', () => {
     await main.close();
   });
 
-  test('[scanner-t41] the host and the port are sealed; the timeout and the chunk size stay open', () => {
+  test('[scanner-t41] the host, the port and the exception are sealed; the timeout and the chunk size stay open', () => {
     const sealed = registry
       .decoratorsOf(ScannerClamavConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    testMatch.same(sealed, ['host', 'port']);
+    testMatch.same(sealed, ['host', 'insecure', 'port']);
+  });
+});
+
+describe('transport policy (common-1660)', () => {
+  beforeEach(() => {
+    transportPolicy.$testReset();
+  });
+
+  afterEach(() => {
+    transportPolicy.$testReset();
+  });
+
+  /** Loads a config of `environment` with `values`. */
+  const load = (environment: string, values: Record<string, string> = {}): void => {
+    config.load({ sources: [testTool.source({ DEPLOY_ENV: environment, ...values })] });
+  };
+
+  test('[scanner-t114] clamd off loopback is refused in production before any byte is sent; on loopback it goes', async () => {
+    load('production');
+    const remote = ScannerClamav.create('remote')
+      .configure({ host: 'clamd.corp.example' })
+      .attach();
+    const error = await testTool.rejectionOf(remote.connect());
+    assert.ok(error instanceof DeveloperError);
+    assert.equal(error.code, 'leyyo.core.transport.refused');
+    testMatch.like(error.params, {
+      kind: 'clamav',
+      name: 'remote',
+      address: 'clamd.corp.example:3310',
+      tls: 'none',
+      hasCredentials: false,
+    });
+    const local = await opened();
+    await local.close();
+    testMatch.same(transportPolicy.exceptions(), []);
+  });
+
+  test('[scanner-t115] an exception from the options or SCANNER_CLAMAV_INSECURE_REASON lets clamd off loopback through; a blank reason is refused in production', async () => {
+    load('production', {
+      SCANNER_CLAMAV_HOST: 'clamd.invalid',
+      SCANNER_CLAMAV_INSECURE_REASON: 'clamd sidecar network',
+    });
+    const main = ScannerClamav.configure(SCANNER_CLAMAV_CONFIG).attach();
+    testMatch.like(main.$leyyo.options(), { insecure: { reason: 'clamd sidecar network' } });
+    // Let through by the policy, it fails on the network: the host does not exist.
+    await assert.rejects(main.connect(), ScannerUnavailableError);
+    testMatch.like(transportPolicy.exceptions(), [
+      {
+        kind: 'clamav',
+        name: 'main',
+        address: 'clamd.invalid:3310',
+        tls: 'none',
+        reason: 'clamd sidecar network',
+      },
+    ]);
+    const blank = ScannerClamav.create('blank')
+      .configure({ host: 'clamd.invalid', insecure: { reason: '' } })
+      .attach();
+    const error = await testTool.rejectionOf(blank.connect());
+    assert.equal((error as DeveloperError).code, 'leyyo.core.transport.no-reason');
   });
 });

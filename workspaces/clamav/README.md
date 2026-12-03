@@ -47,20 +47,35 @@ ScannerClamav.named('spare')
   .optional();
 ```
 
-`.configure(...)` takes `host` (required), `port` (`3310` when missing), `timeoutMs` and
-`chunkBytes`. `.native(...)` takes Node's socket options (`family`, `localAddress`, `localPort`,
+`.configure(...)` takes `host` (required), `port` (`3310` when missing), `insecure` (the exception
+from the transport policy, `{ reason }`; see below), `timeoutMs` and `chunkBytes`. `.native(...)` takes Node's socket options (`family`, `localAddress`, `localPort`,
 `lookup`, `noDelay`, `keepAlive`, `keepAliveInitialDelay`, `autoSelectFamily`); the host and the
 port are the options'.
 
-| Key                          | Field        | Default | Changes while running              |
-| ---------------------------- | ------------ | ------- | ---------------------------------- |
-| `SCANNER_CLAMAV_HOST`        | `host`       | none    | never (sealed)                     |
-| `SCANNER_CLAMAV_PORT`        | `port`       | `3310`  | never (sealed)                     |
-| `SCANNER_CLAMAV_TIMEOUT_MS`  | `timeoutMs`  | 120000  | a tuning field; applies on restart |
-| `SCANNER_CLAMAV_CHUNK_BYTES` | `chunkBytes` | 65536   | a tuning field; applies on restart |
+| Key                              | Field             | Default | Changes while running              |
+| -------------------------------- | ----------------- | ------- | ---------------------------------- |
+| `SCANNER_CLAMAV_HOST`            | `host`            | none    | never (sealed)                     |
+| `SCANNER_CLAMAV_PORT`            | `port`            | `3310`  | never (sealed)                     |
+| `SCANNER_CLAMAV_INSECURE_REASON` | `insecure.reason` | none    | never (sealed)                     |
+| `SCANNER_CLAMAV_TIMEOUT_MS`      | `timeoutMs`       | 120000  | a tuning field; applies on restart |
+| `SCANNER_CLAMAV_CHUNK_BYTES`     | `chunkBytes`      | 65536   | a tuning field; applies on restart |
 
 A connection named `uploads` reads `SCANNER_CLAMAV_UPLOADS_*`. clamd has no authentication: keep
 its port inside the cluster, never published.
+
+## Plain TCP: the transport policy
+
+**Behaviour change (2026-12-03, common-1660):** clamd speaks plain TCP, so the content of every
+scan travels unencrypted. The connection is reported to the transport policy of `@leyyo/core`
+(`transportPolicy`, kind `clamav`, `host:port`, `none`) when it opens, and a clamd off loopback
+fails the open with `leyyo.core.transport.refused`, in every environment. A clamd on loopback
+(`localhost`, `127.0.0.1`, `::1`: a sidecar in the same pod, a container on the machine) needs
+nothing. Run clamd as a sidecar where you can; when it runs elsewhere on a protected network, give
+the exception with its reason, `.configure({ host, insecure: { reason: 'clamd behind the mesh' } })`
+or `SCANNER_CLAMAV_INSECURE_REASON`, or trust the network once for the deployment
+(`TRANSPORT_TRUSTED_HOSTS` with `TRANSPORT_TRUSTED_REASON`, e.g. `*.svc.cluster.local` behind a
+service mesh doing mTLS). The reason is required in `staging` and `production`; every exception is
+warned about once and listed in the health output (`transport-exceptions`).
 
 ## How it scans
 

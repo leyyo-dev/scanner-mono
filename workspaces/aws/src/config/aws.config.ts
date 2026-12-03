@@ -1,4 +1,11 @@
-import { Alias, Config, Field, Sealed } from '@leyyo/core';
+import {
+  Alias,
+  Config,
+  Field,
+  Sealed,
+  TransportInsecureConfig,
+  type TransportInsecure,
+} from '@leyyo/core';
 import { awsCredentials, type AwsCredentialsOptions } from '@leyyo/cloud-aws';
 import type { ScannerOptions } from '@leyyo/scanner';
 import { FQN } from '../namespace.ts';
@@ -23,6 +30,14 @@ export interface ScannerAwsOptions extends ScannerOptions, AwsCredentialsOptions
   readonly endpoint?: string | undefined;
   /** Path-style addresses (`endpoint/bucket/key`); virtual-host style when missing. */
   readonly forcePathStyle?: boolean | undefined;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660): off loopback an
+   * `endpoint` is `https://`; an `http://` one (an S3-compatible storage) is reached only with
+   * `insecure: { reason }` or from the trusted network of the deployment
+   * (`TRANSPORT_TRUSTED_HOSTS`). Without an endpoint the SDK goes to AWS over https. The reason is
+   * required in `staging` and `production`.
+   */
+  readonly insecure?: TransportInsecure | undefined;
   /** How long one call to S3 may take: 30 seconds when missing, `0` for no limit. */
   readonly timeoutMs?: number | undefined;
 }
@@ -47,6 +62,8 @@ export class ScannerAwsConfig extends awsCredentials.fieldsOf(Object) implements
   endpoint: string | undefined;
   /** `SCANNER_AWS_FORCE_PATH_STYLE`: path-style addresses; virtual-host style when missing. */
   @Field('boolean | undefined') @Sealed() forcePathStyle: boolean | undefined;
+  /** `SCANNER_AWS_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
   /** `SCANNER_AWS_TIMEOUT_MS`: how long one call may take; 30 s when missing, `0` for no limit. */
   @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
   /**

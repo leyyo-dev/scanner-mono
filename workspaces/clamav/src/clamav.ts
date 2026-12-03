@@ -1,4 +1,4 @@
-import { DeveloperError, type HookSet } from '@leyyo/core';
+import { DeveloperError, transportPolicy, type HookSet } from '@leyyo/core';
 import {
   ScannerBase,
   ScannerSetup,
@@ -62,9 +62,28 @@ export class ScannerClamav extends ScannerBase<ClamdClient, ScannerClamavOptions
     super('clamav', name, settings, library, hooks);
   }
 
-  /** Makes the client from the options and asks clamd `PING`, so an unreachable clamd fails here. */
+  /**
+   * Makes the client from the options and asks clamd `PING`, so an unreachable clamd fails here.
+   * Reports the connection to the transport policy of `@leyyo/core` (common-1660) first: clamd
+   * speaks plain TCP, so it goes to a loopback clamd, or with an exception (`insecure`).
+   * @throws {DeveloperError} `leyyo.core.transport.refused` off loopback without an exception,
+   * `leyyo.core.transport.no-reason` for an exception without a reason in `staging` or
+   * `production`.
+   */
   protected async open(): Promise<ClamdClient> {
     const options = this.resolved();
+    const { host } = options;
+    const port = options.port ?? SCANNER_CLAMAV_DEFAULT_PORT;
+    transportPolicy.check({
+      kind: 'clamav',
+      name: this.name,
+      address: `${host.includes(':') ? `[${host}]` : host}:${String(port)}`,
+      tls: 'none',
+      hasCredentials: false,
+      insecure: options.insecure,
+      setting:
+        'SCANNER_CLAMAV_HOST (clamd on loopback: a sidecar or a container on the machine), or SCANNER_CLAMAV_INSECURE_REASON',
+    });
     const client = new ClamdClient({
       connection: this.name,
       host: options.host,

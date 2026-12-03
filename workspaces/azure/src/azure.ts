@@ -1,5 +1,5 @@
 import type { BlobServiceClient, StoragePipelineOptions } from '@azure/storage-blob';
-import { DeveloperError, type HookSet } from '@leyyo/core';
+import { DeveloperError, transportPolicy, type HookSet } from '@leyyo/core';
 import { azureCredentials } from '@leyyo/cloud-azure';
 import {
   ScannerBase,
@@ -167,12 +167,16 @@ export class ScannerAzure extends ScannerBase<
    * of `@leyyo/cloud-azure`, and checks the watched container.
    * @throws {DeveloperError} `leyyo.scanner.azure.missing-account`,
    * `leyyo.scanner.azure.repeated-credential`, `leyyo.scanner.azure.invalid-option`;
-   * `leyyo.cloud.azure.*` when the Entra ID options don't fit together.
+   * `leyyo.cloud.azure.*` when the Entra ID options don't fit together;
+   * `leyyo.core.transport.refused` for an `http://` blob endpoint off loopback without an
+   * exception, `leyyo.core.transport.no-reason` for an exception without a reason in `staging` or
+   * `production`.
    */
   protected async open(): Promise<BlobServiceClient> {
     this._timeoutOf();
     const pipeline = (this.library as ScannerAzureNative | undefined) ?? {};
     const account = this._account();
+    this._checkTransport(account);
     // The library loads with the first open, so importing the driver loads nothing.
     const { AnonymousCredential, BlobServiceClient } = await blobSdk.storage();
     let client: BlobServiceClient;
@@ -442,6 +446,66 @@ export class ScannerAzure extends ScannerBase<
     return typeof value === 'object' && value !== null && !Array.isArray(value)
       ? (value as Record<string, unknown>)
       : {};
+  }
+
+  /**
+   * Reports the account's blob endpoint to the transport policy of `@leyyo/core` (common-1660):
+   * off loopback it is `https://`, unless the connection has an exception (`insecure`). A
+   * connection string without an endpoint the driver can read is left to the Blob client.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  private _checkTransport(account: {
+    readonly connectionString?: string | undefined;
+    readonly url?: string | undefined;
+  }): void {
+    const given =
+      account.connectionString === undefined
+        ? account.url
+        : this._blobEndpointOf(account.connectionString);
+    if (given === undefined || given.trim() === '') {
+      return;
+    }
+    // The query of a URL is its SAS: never part of the report.
+    const address = given.replace(/[?#].*$/, '');
+    transportPolicy.check({
+      kind: this.tech,
+      name: this.name,
+      address,
+      tls: /^https:/i.test(address) ? 'verified' : 'none',
+      hasCredentials: true,
+      insecure: this.resolved().insecure,
+      setting:
+        'SCANNER_AZURE_URL or the connection string (https://, DefaultEndpointsProtocol=https), or SCANNER_AZURE_INSECURE_REASON',
+    });
+  }
+
+  /**
+   * The blob endpoint of a connection string: its `BlobEndpoint`, Azurite's for
+   * `UseDevelopmentStorage=true`, else made of `DefaultEndpointsProtocol` (`https` when missing),
+   * `AccountName` and `EndpointSuffix`; `undefined` without an account.
+   */
+  private _blobEndpointOf(connectionString: string): string | undefined {
+    const parts = new Map<string, string>();
+    for (const pair of connectionString.split(';')) {
+      const at = pair.indexOf('=');
+      if (at > 0) {
+        parts.set(pair.slice(0, at).trim().toLowerCase(), pair.slice(at + 1).trim());
+      }
+    }
+    const given = parts.get('blobendpoint');
+    if (given !== undefined) {
+      return given;
+    }
+    if (parts.get('usedevelopmentstorage')?.toLowerCase() === 'true') {
+      return 'http://127.0.0.1:10000';
+    }
+    const account = parts.get('accountname');
+    if (account === undefined) {
+      return undefined;
+    }
+    const protocol = parts.get('defaultendpointsprotocol') ?? 'https';
+    const suffix = parts.get('endpointsuffix') ?? 'core.windows.net';
+    return `${protocol}://${account}.blob.${suffix}`;
   }
 
   /** Whether a URL carries a SAS (its `sig` parameter). */

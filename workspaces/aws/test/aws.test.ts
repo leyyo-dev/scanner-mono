@@ -1,7 +1,15 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import type { BaseError } from '@leyyo/core';
-import { config, connections, envSource, registry, Sealed } from '@leyyo/core';
+import {
+  config,
+  connections,
+  DeveloperError,
+  envSource,
+  registry,
+  Sealed,
+  transportPolicy,
+} from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   scanners,
@@ -297,6 +305,7 @@ describe('setup', () => {
       'endpoint',
       'externalId',
       'forcePathStyle',
+      'insecure',
       'profile',
       'region',
       'roleArn',
@@ -305,5 +314,80 @@ describe('setup', () => {
       'sessionToken',
       'webIdentityTokenFile',
     ]);
+  });
+});
+
+describe('transport policy (common-1660)', () => {
+  afterEach(() => {
+    config.$testReset();
+    transportPolicy.$testReset();
+    vi.restoreAllMocks();
+  });
+
+  /** Loads a config of `environment` with `values`. */
+  const load = (environment: string, values: Record<string, string> = {}): void => {
+    config.load({ sources: [testTool.source({ DEPLOY_ENV: environment, ...values })] });
+  };
+
+  test('[scanner-t118] an http endpoint off loopback is refused in production before any request; https, loopback and no endpoint go', async () => {
+    load('production');
+    const sent = fakeS3();
+    const plain = ScannerAws.create('plain')
+      .configure({ bucket: 'uploads', region: 'eu-central-1', endpoint: 'http://s3.corp.example' })
+      .attach();
+    const error = await testTool.rejectionOf(plain.connect());
+    assert.ok(error instanceof DeveloperError);
+    assert.equal(error.code, 'leyyo.core.transport.refused');
+    testMatch.like(error.params, {
+      kind: 'aws',
+      name: 'plain',
+      address: 'http://s3.corp.example',
+      tls: 'none',
+    });
+    assert.equal(sent.length, 0);
+    for (const [name, endpoint] of [
+      ['https', 'https://s3.corp.example'],
+      ['local', 'http://localhost:9000'],
+      ['aws', undefined],
+    ] as const) {
+      const scanner = ScannerAws.create(name)
+        .configure({ bucket: 'uploads', region: 'eu-central-1', endpoint })
+        .attach();
+      await scanner.connect();
+      await scanner.close();
+    }
+    assert.equal(sent.length, 3);
+    testMatch.same(transportPolicy.exceptions(), []);
+  });
+
+  test('[scanner-t119] an exception from the options or SCANNER_AWS_INSECURE_REASON lets an http endpoint through; a blank reason is refused in production', async () => {
+    load('production', {
+      SCANNER_AWS_BUCKET: 'uploads',
+      SCANNER_AWS_REGION: 'eu-central-1',
+      SCANNER_AWS_ENDPOINT: 'http://s3.corp.example',
+      SCANNER_AWS_INSECURE_REASON: 'storage on a closed network',
+    });
+    fakeS3();
+    const main = ScannerAws.configure(SCANNER_AWS_CONFIG).attach();
+    await main.connect();
+    await main.close();
+    testMatch.like(transportPolicy.exceptions(), [
+      {
+        kind: 'aws',
+        name: 'main',
+        address: 'http://s3.corp.example',
+        tls: 'none',
+        reason: 'storage on a closed network',
+      },
+    ]);
+    const blank = ScannerAws.create('blank')
+      .configure({
+        bucket: 'uploads',
+        endpoint: 'http://s3.corp.example',
+        insecure: { reason: '' },
+      })
+      .attach();
+    const error = await testTool.rejectionOf(blank.connect());
+    assert.equal((error as DeveloperError).code, 'leyyo.core.transport.no-reason');
   });
 });

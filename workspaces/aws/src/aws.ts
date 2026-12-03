@@ -1,5 +1,5 @@
 import type { S3Client, S3ClientConfig } from '@aws-sdk/client-s3';
-import { DeveloperError, type HookSet } from '@leyyo/core';
+import { DeveloperError, transportPolicy, type HookSet } from '@leyyo/core';
 import { awsCredentials } from '@leyyo/cloud-aws';
 import {
   ScannerBase,
@@ -126,12 +126,16 @@ export class ScannerAws extends ScannerBase<S3Client, ScannerAwsOptions> {
   /**
    * Makes the client from the options and asks S3 for the watched bucket.
    * @throws {DeveloperError} `leyyo.scanner.aws.invalid-option`; `leyyo.cloud.aws.*` when the
-   * credential options don't fit together.
+   * credential options don't fit together; `leyyo.core.transport.refused` for an `http://`
+   * endpoint off loopback without an exception, `leyyo.core.transport.no-reason` for an exception
+   * without a reason in `staging` or `production`.
    */
   protected async open(): Promise<S3Client> {
+    const clientConfig = this._configOf();
+    this._checkTransport();
     // The SDK loads with the first open, so importing the driver loads nothing.
     const { S3Client } = await s3Sdk.client();
-    const client = new S3Client(this._configOf());
+    const client = new S3Client(clientConfig);
     try {
       await this._checkBucket(client, 'connect');
     } catch (e) {
@@ -284,6 +288,29 @@ export class ScannerAws extends ScannerBase<S3Client, ScannerAwsOptions> {
       return STATUSES[status];
     }
     return this.isNetworkCode(this._fieldOf(e, 'code')) ? ScannerUnavailableError : undefined;
+  }
+
+  /**
+   * Reports the `endpoint` to the transport policy of `@leyyo/core` (common-1660): off loopback it
+   * is `https://`, unless the connection has an exception (`insecure`). Requests are signed
+   * (SigV4), so the secret never travels; the content would. Without an endpoint the SDK goes to
+   * AWS over https and nothing is reported.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  private _checkTransport(): void {
+    const { endpoint, insecure } = this.resolved();
+    if (endpoint === undefined || endpoint.trim() === '') {
+      return;
+    }
+    transportPolicy.check({
+      kind: this.tech,
+      name: this.name,
+      address: endpoint,
+      tls: /^https:/i.test(endpoint) ? 'verified' : 'none',
+      hasCredentials: false,
+      insecure,
+      setting: 'SCANNER_AWS_ENDPOINT (https://), or SCANNER_AWS_INSECURE_REASON',
+    });
   }
 
   /**
