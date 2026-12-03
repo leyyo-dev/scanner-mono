@@ -93,7 +93,9 @@ async function memory(name?: string): Promise<ScannerMemory> {
 }
 
 class Upload {
-  @Field('unknown') @IsVirusFree() scan: unknown;
+  @Field('unknown')
+  @IsVirusFree()
+  scan: unknown;
 }
 
 afterEach(() => {

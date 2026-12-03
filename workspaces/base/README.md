@@ -38,7 +38,8 @@ ScannerClamav.configure(SCANNER_CLAMAV_CONFIG); // `main`, SCANNER_CLAMAV_*
 
 @Injectable()
 class AvatarService {
-  @InjectScanner() accessor scanner!: ScannerBase; // `main`
+  @InjectScanner()
+  accessor scanner!: ScannerBase; // `main`
 
   async check(file: Buffer): Promise<ScanResult> {
     return this.scanner.scan(file); // or a Readable of bytes
@@ -222,7 +223,9 @@ missing value or anything that is not a scan result (no engine, an unknown verdi
 
 ```ts
 class UploadDto {
-  @Field('unknown') @IsVirusFree() scan!: ScanResult;
+  @Field('unknown')
+  @IsVirusFree()
+  scan!: ScanResult;
 }
 ```
 

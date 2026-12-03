@@ -55,18 +55,28 @@ export interface ScannerClamavOptions extends ScannerOptions {
 @Config(SCANNER_CLAMAV_CONFIG, { prefix: 'SCANNER_CLAMAV', onDemand: true })
 export class ScannerClamavConfig implements ScannerClamavOptions {
   /** `SCANNER_CLAMAV_HOST`: clamd's host name or address. */
-  @Field('leyyo.core.PlainText') @Sealed() host!: string;
+  @Field('leyyo.core.PlainText')
+  @Sealed()
+  host!: string;
   /** `SCANNER_CLAMAV_PORT`: clamd's TCP port; `3310` when missing. */
-  @Field('leyyo.core.Integer | undefined') @Port() @Sealed() port: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  @Port()
+  @Sealed()
+  port: number | undefined;
   /** `SCANNER_CLAMAV_INSECURE_REASON`: the exception from the transport policy, with its reason. */
-  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
+  @Field(TransportInsecureConfig)
+  @Sealed()
+  insecure!: TransportInsecureConfig;
   /** `SCANNER_CLAMAV_TIMEOUT_MS`: how long clamd may stay silent; 120 s when missing, `0` for no limit. */
-  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  timeoutMs: number | undefined;
   /** `SCANNER_CLAMAV_CHUNK_BYTES`: the largest chunk sent at once; 64 KiB when missing. */
-  @Field('leyyo.core.Integer | undefined') chunkBytes: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  chunkBytes: number | undefined;
   /**
    * `SCANNER_CLAMAV_EAGER`: whether the connection opens at start; off when missing, so it opens on its first
    * scan. `SCANNER_EAGER` wins over it.
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
 }

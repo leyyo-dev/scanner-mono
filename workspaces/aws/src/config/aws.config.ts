@@ -54,21 +54,29 @@ export interface ScannerAwsOptions extends ScannerOptions, AwsCredentialsOptions
 @Config(SCANNER_AWS_CONFIG, { prefix: 'SCANNER_AWS', onDemand: true })
 export class ScannerAwsConfig extends awsCredentials.fieldsOf(Object) implements ScannerAwsOptions {
   /** `SCANNER_AWS_BUCKET`: the bucket the connection watches. */
-  @Field('leyyo.core.PlainText') @Sealed() bucket!: string;
+  @Field('leyyo.core.PlainText')
+  @Sealed()
+  bucket!: string;
   /** `SCANNER_AWS_ENDPOINT`, else `AWS_ENDPOINT_URL_S3` or `AWS_ENDPOINT_URL`: another endpoint. */
   @Field('leyyo.core.PlainText | undefined')
   @Alias('AWS_ENDPOINT_URL_S3', 'AWS_ENDPOINT_URL')
   @Sealed()
   endpoint: string | undefined;
   /** `SCANNER_AWS_FORCE_PATH_STYLE`: path-style addresses; virtual-host style when missing. */
-  @Field('boolean | undefined') @Sealed() forcePathStyle: boolean | undefined;
+  @Field('boolean | undefined')
+  @Sealed()
+  forcePathStyle: boolean | undefined;
   /** `SCANNER_AWS_INSECURE_REASON`: the exception from the transport policy, with its reason. */
-  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
+  @Field(TransportInsecureConfig)
+  @Sealed()
+  insecure!: TransportInsecureConfig;
   /** `SCANNER_AWS_TIMEOUT_MS`: how long one call may take; 30 s when missing, `0` for no limit. */
-  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  timeoutMs: number | undefined;
   /**
    * `SCANNER_AWS_EAGER`: whether the connection opens at start; off when missing, so it opens on its first
    * scan. `SCANNER_EAGER` wins over it.
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
 }

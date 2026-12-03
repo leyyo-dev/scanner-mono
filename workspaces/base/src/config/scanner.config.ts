@@ -15,5 +15,6 @@ export class ScannerConfig {
    * first scan. When unset each connection's own `eager` decides (off by default, on for the memory
    * scanner: a connection opens on its first scan).
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
 }

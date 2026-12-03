@@ -5,7 +5,9 @@ import { IsVirusFree } from '@leyyo/scanner';
 
 /** The upload a field of a DTO carries, with the result of its scan. */
 class Upload {
-  @Field('unknown') @IsVirusFree() scan: unknown;
+  @Field('unknown')
+  @IsVirusFree()
+  scan: unknown;
 }
 
 /** The message and the validator of the violation of the field, `undefined` when it passes. */

@@ -77,19 +77,30 @@ export class ScannerAzureConfig
   implements ScannerAzureConf
 {
   /** `SCANNER_AZURE_CONTAINER`: the container the connection watches. */
-  @Field('leyyo.core.PlainText') @Sealed() container!: string;
+  @Field('leyyo.core.PlainText')
+  @Sealed()
+  container!: string;
   /** `SCANNER_AZURE_CONNECTION_STRING`: the connection string of the account. */
-  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() connectionString:
-    string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Secret()
+  @Sealed()
+  connectionString: string | undefined;
   /** `SCANNER_AZURE_URL`: the blob endpoint, instead of a connection string; it may hold a SAS. */
-  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() url: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Secret()
+  @Sealed()
+  url: string | undefined;
   /** `SCANNER_AZURE_INSECURE_REASON`: the exception from the transport policy, with its reason. */
-  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
+  @Field(TransportInsecureConfig)
+  @Sealed()
+  insecure!: TransportInsecureConfig;
   /** `SCANNER_AZURE_TIMEOUT_MS`: how long one call may take; 30 s when missing, `0` for no limit. */
-  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  timeoutMs: number | undefined;
   /**
    * `SCANNER_AZURE_EAGER`: whether the connection opens at start; off when missing, so it opens on its first
    * scan. `SCANNER_EAGER` wins over it.
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
 }
