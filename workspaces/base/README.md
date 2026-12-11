@@ -187,8 +187,10 @@ and the cloud drivers re-export their SDK only from their `/sdk` entry.
 - Concurrent first scans share one open. One whose open fails fails with the mapped error
   (`op: 'connect'`), never with `clean`, and the next scan tries again (scanner-t110); an optional
   connection is marked down and tried again in the background.
-- The health check of a connection that never opened answers `UP` with `{ connection: 'idle' }`
-  and asks nothing; after the first scan it asks the scanner (scanner-t112).
+- The health check of an optional connection that never opened answers `UP` with
+  `{ connection: 'idle' }` and asks nothing; a required one (the default) is opened by its check,
+  so a scanner that is down reads `DOWN` before the first scan. Once open it asks the scanner
+  (scanner-t112).
 - At shutdown only the connections that opened are closed; after it no scan opens one again.
 - `native` before the first scan is a `DeveloperError` (`leyyo.scanner.not-open`); `await
 connection.connect()` opens it by hand. `verdictOf` reads an event and opens nothing.

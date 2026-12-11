@@ -1,0 +1,13 @@
+{
+  "leyyo.scanner.ScanTooLargeError": "2.0.0",
+  "leyyo.scanner.ScanVerdict": "2.0.0",
+  "leyyo.scanner.ScanVerdict#clean": "2.0.0",
+  "leyyo.scanner.ScanVerdict#infected": "2.0.0",
+  "leyyo.scanner.ScanVerdict#pending": "2.0.0",
+  "leyyo.scanner.ScannerConfig": "2.0.0",
+  "leyyo.scanner.ScannerConfig.eager": "2.0.0",
+  "leyyo.scanner.ScannerQuotaError": "2.0.0",
+  "leyyo.scanner.ScannerSystemError": "2.0.0",
+  "leyyo.scanner.ScannerTimeoutError": "2.0.0",
+  "leyyo.scanner.ScannerUnavailableError": "2.0.0"
+}

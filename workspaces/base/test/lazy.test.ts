@@ -93,7 +93,8 @@ describe('a scanner connection opened on its first scan', () => {
     // An eager connection that cannot open stops the start, as every connection did before.
     const broken = FakeScanner.create('broken').configure({ eager: true }).attach();
     broken.failOpen = fakeLibraryError('unavailable', 'refused');
-    config.load({ sources: [testTool.source()] });
+    // Tried once: a start retries a required connection (CONNECTIONS_START_TRIES of the core).
+    config.load({ sources: [testTool.source({ CONNECTIONS_START_TRIES: '1' })] });
     await assert.rejects(new ScannerHost().connect(), ScannerUnavailableError);
     connections.$testReset();
     scanners.$testReset();
@@ -116,10 +117,11 @@ describe('a scanner connection opened on its first scan', () => {
     await third.close();
   });
 
-  test('[scanner-t112] the health check answers UP (idle) before the first scan, and asks the scanner after it', async () => {
+  test('[scanner-t112] the health check of an optional connection answers UP (idle) before the first scan, and asks the scanner after it; a required one is opened by its check', async () => {
     config.load({ sources: [testTool.source()] });
     const infra = testTool.infra();
-    const scanner = FakeScanner.create('uploads').configure({}).attach();
+    const scanner = FakeScanner.create('uploads').configure({}).optional().attach();
+    const needed = FakeScanner.create('needed').configure({}).attach();
     const host = new ScannerHost();
     await host.connect();
     const check = infra.checks.get('scanner-uploads');
@@ -134,6 +136,12 @@ describe('a scanner connection opened on its first scan', () => {
     await scanner.scan(bytes);
     await check.check(new AbortController().signal);
     assert.ok(scanner.native.calls.includes('check'));
+    // A required connection left idle is opened by its check, so a scanner that is down reads DOWN
+    // before the first scan.
+    assert.equal(needed.openedClients.length, 0);
+    await infra.checks.get('scanner-needed')?.check(new AbortController().signal);
+    assert.equal(needed.openedClients.length, 1);
+    assert.equal(needed.isConnected, true);
     scanner.isDropped = true;
     await assert.rejects(
       Promise.resolve(check.check(new AbortController().signal)),
