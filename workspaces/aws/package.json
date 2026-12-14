@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/scanner-aws",
-  "version": "2.0.16",
+  "version": "2.0.17",
   "description": "The AWS driver of the Leyyo scanners: the verdict of GuardDuty Malware Protection for S3 on a stored object, read from its object tag with the AWS SDK",
   "keywords": [
     "leyyo",
@@ -41,7 +41,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=24"

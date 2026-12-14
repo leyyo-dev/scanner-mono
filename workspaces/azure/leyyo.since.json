@@ -1,0 +1,9 @@
+{
+  "leyyo.scanner.azure.ScannerAzureConfig": "2.0.0",
+  "leyyo.scanner.azure.ScannerAzureConfig.connectionString": "2.0.0",
+  "leyyo.scanner.azure.ScannerAzureConfig.container": "2.0.0",
+  "leyyo.scanner.azure.ScannerAzureConfig.eager": "2.0.0",
+  "leyyo.scanner.azure.ScannerAzureConfig.insecure": "2.0.0",
+  "leyyo.scanner.azure.ScannerAzureConfig.timeoutMs": "2.0.0",
+  "leyyo.scanner.azure.ScannerAzureConfig.url": "2.0.0"
+}

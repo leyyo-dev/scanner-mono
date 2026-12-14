@@ -1,0 +1,11 @@
+{
+  "leyyo.scanner.aws.ScannerAwsConfig": "2.0.0",
+  "leyyo.scanner.aws.ScannerAwsConfig.bucket": "2.0.0",
+  "leyyo.scanner.aws.ScannerAwsConfig.eager": "2.0.0",
+  "leyyo.scanner.aws.ScannerAwsConfig.endpoint": "2.0.0",
+  "leyyo.scanner.aws.ScannerAwsConfig.endpoint#AWS_ENDPOINT_URL": "2.0.0",
+  "leyyo.scanner.aws.ScannerAwsConfig.endpoint#AWS_ENDPOINT_URL_S3": "2.0.0",
+  "leyyo.scanner.aws.ScannerAwsConfig.forcePathStyle": "2.0.0",
+  "leyyo.scanner.aws.ScannerAwsConfig.insecure": "2.0.0",
+  "leyyo.scanner.aws.ScannerAwsConfig.timeoutMs": "2.0.0"
+}
