@@ -168,6 +168,7 @@ export class ScannerAws extends ScannerBase<S3Client, ScannerAwsOptions> {
       if (this._statusOf(e) === 404) {
         throw ScannerSystemError.from(e, {
           connection: this.name,
+          driver: this.tech,
           op,
           reason: 'bucket-not-found',
         });
@@ -202,6 +203,7 @@ export class ScannerAws extends ScannerBase<S3Client, ScannerAwsOptions> {
       if (MISSING.has(String(this._fieldOf(e, 'name'))) || this._statusOf(e) === 404) {
         throw ScannerSystemError.from(e, {
           connection: this.name,
+          driver: this.tech,
           op: 'scan-object',
           reason: 'object-not-found',
         });
@@ -222,7 +224,12 @@ export class ScannerAws extends ScannerBase<S3Client, ScannerAwsOptions> {
     const finding = FINDINGS[status];
     if (finding === undefined) {
       // UNSUPPORTED, ACCESS_DENIED, FAILED or a value of a later release: never clean.
-      throw new ScannerSystemError({ connection: this.name, op: 'scan-object', reason: status });
+      throw new ScannerSystemError({
+        connection: this.name,
+        driver: this.tech,
+        op: 'scan-object',
+        reason: status,
+      });
     }
     return finding;
   }
@@ -346,6 +353,7 @@ export class ScannerAws extends ScannerBase<S3Client, ScannerAwsOptions> {
         'timeoutMs of an AWS scanner connection is a whole number of at least 0',
         {
           connection: this.name,
+          driver: this.tech,
           option: 'timeoutMs',
           hint: 'timeoutMs is how long one call to S3 may take, in milliseconds; 0 turns the limit off.',
           fix: 'Give timeoutMs a whole number of at least 0, or leave it out for 30 seconds.',

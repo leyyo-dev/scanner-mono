@@ -199,7 +199,7 @@ describe('errors', () => {
     }
     // The fields of the SDK's error (its message, its request) never reach the params.
     const mapped = scanner.mapError(sdkError('AccessDenied', 403), 'scan-object');
-    testMatch.same(mapped.params, { connection: 'main', op: 'scan-object' });
+    testMatch.same(mapped.params, { connection: 'main', driver: 'aws', op: 'scan-object' });
   });
 
   test('[scanner-t63] opening asks S3 for the watched bucket: a missing one is ScannerSystemError bucket-not-found', async () => {
@@ -241,7 +241,7 @@ describe('errors', () => {
       $metadata: { requestId: 'request-id-secret' },
       $response: { headers: { authorization: 'AWS4-HMAC-SHA256 signature-secret' } },
     });
-    testMatch.same(mapped.params, { connection: 'main', op: 'scan-object' });
+    testMatch.same(mapped.params, { connection: 'main', driver: 'aws', op: 'scan-object' });
     const lines = logger.$testCapture();
     try {
       logger.error('the scan failed', mapped);

@@ -105,6 +105,7 @@ describe('GuardDuty EventBridge events', () => {
       assert.ok(verdict.error instanceof ScannerSystemError, status);
       testMatch.same(verdict.error.params, {
         connection: 'main',
+        driver: 'aws',
         op: 'event',
         reason: status,
         ...extra,

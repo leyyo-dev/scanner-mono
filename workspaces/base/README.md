@@ -241,8 +241,9 @@ class UploadDto {
 | `ScanTooLargeError`       | 413    | the content is larger than the scanner takes; it was not scanned                         |
 | `ScannerSystemError`      | 500    | any other failure: an answer it could not read, an error it reported, a dropped scan     |
 
-Every one carries the connection and the operation (`connect`, `ping`, `scan`) in its params, never
-the content; the library's error is the cause (scanner-t10, scanner-t36). Their texts are in
+Every one carries the connection's name (`connection`, `main` by default), the driver's technology
+(`driver`: `clamav`, `aws`, `azure`) and the operation (`op`: `connect`, `ping`, `scan`) in its
+params, never the content; the library's error is the cause (scanner-t10, scanner-t36). Their texts are in
 `src/assets/i18n/en.json`.
 
 ## Hooks

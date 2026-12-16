@@ -129,7 +129,7 @@ describe('scans against a fake clamd', () => {
     const big = new Uint8Array(64 * 1024).fill(0x61);
     const error = await testTool.rejectionOf(scanner.scan(big));
     assert.ok(error instanceof ScanTooLargeError, String(error));
-    testMatch.like(error.params, { connection: 'big', op: 'scan', $status: 413 });
+    testMatch.like(error.params, { connection: 'big', driver: 'clamav', op: 'scan', $status: 413 });
     clamd.behaviour = {};
     assert.equal((await scanner.scan(bytesOf('small'))).verdict, 'clean');
     await scanner.close();

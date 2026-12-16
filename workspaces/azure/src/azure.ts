@@ -222,6 +222,7 @@ export class ScannerAzure extends ScannerBase<
       if (MISSING.has(String(this._fieldOf(e, 'code'))) || this._fieldOf(e, 'statusCode') === 404) {
         throw ScannerSystemError.from(e, {
           connection: this.name,
+          driver: this.tech,
           op: 'scan-object',
           reason: 'object-not-found',
         });
@@ -304,7 +305,12 @@ export class ScannerAzure extends ScannerBase<
     const finding = FINDINGS[result.trim().toLowerCase()];
     if (finding === undefined) {
       // Error, Not scanned (with its reason) or a value of a later release: never clean.
-      throw new ScannerSystemError({ connection: this.name, op: 'scan-object', reason: result });
+      throw new ScannerSystemError({
+        connection: this.name,
+        driver: this.tech,
+        op: 'scan-object',
+        reason: result,
+      });
     }
     return finding;
   }
@@ -316,7 +322,12 @@ export class ScannerAzure extends ScannerBase<
   private async _checkContainer(native: BlobServiceClient, op: string): Promise<void> {
     const container = this.resolved().container;
     if (!(await native.getContainerClient(container).exists(this._limit()))) {
-      throw new ScannerSystemError({ connection: this.name, op, reason: 'container-not-found' });
+      throw new ScannerSystemError({
+        connection: this.name,
+        driver: this.tech,
+        op,
+        reason: 'container-not-found',
+      });
     }
   }
 
@@ -344,6 +355,7 @@ export class ScannerAzure extends ScannerBase<
         'timeoutMs of an Azure scanner connection is a whole number of at least 0',
         {
           connection: this.name,
+          driver: this.tech,
           option: 'timeoutMs',
           hint: 'timeoutMs is how long one call to the storage account may take, in milliseconds; 0 turns the limit off.',
           fix: 'Give timeoutMs a whole number of at least 0, or leave it out for 30 seconds.',
@@ -382,6 +394,7 @@ export class ScannerAzure extends ScannerBase<
         'An Azure scanner connection takes one way to authenticate',
         {
           connection: this.name,
+          driver: this.tech,
           given,
           hint: 'The Blob client reaches the account one way: a connection string, or a URL with a SAS, with a credential of the code or with the Entra ID options; with more it would be unclear which one the calls use.',
           fix: `Keep one on the "${this.name}" connection: SCANNER_AZURE_CONNECTION_STRING alone, or SCANNER_AZURE_URL with a SAS, with credential in .configure(...), or with the Entra ID options (SCANNER_AZURE_CLIENT_SECRET, _CLIENT_CERTIFICATE_PATH, _FEDERATED_TOKEN_FILE, _MANAGED_IDENTITY_CLIENT_ID).`,
@@ -397,6 +410,7 @@ export class ScannerAzure extends ScannerBase<
         'An Azure scanner connection needs a connection string or the URL of its account',
         {
           connection: this.name,
+          driver: this.tech,
           hint: 'The Blob client reaches the account either through a connection string or through its URL (with a SAS or a credential); the connection has neither.',
           fix: `Give the "${this.name}" connection one of them: SCANNER_AZURE_CONNECTION_STRING or SCANNER_AZURE_URL in the config (SCANNER_AZURE_<NAME>_* for a named connection), or .configure({ container, url }) in code with the Entra ID options or DefaultAzureCredential.`,
         },

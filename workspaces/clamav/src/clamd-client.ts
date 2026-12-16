@@ -28,6 +28,8 @@ export type ScannerClamavNative = Pick<
 export interface ClamdClientOptions {
   /** The name of the connection, for the errors. */
   readonly connection: string;
+  /** The technology of the driver (`tech` of the base), for the errors. */
+  readonly driver: string;
   readonly host: string;
   readonly port: number;
   /** How long clamd may stay silent; `0` for no limit. */
@@ -92,6 +94,7 @@ export class ClamdClient {
     if (answer !== 'PONG') {
       throw new ScannerSystemError({
         connection: this._options.connection,
+        driver: this._options.driver,
         op: 'ping',
         reason: 'unexpected-answer',
         answer,
@@ -118,7 +121,11 @@ export class ClamdClient {
     if (found?.[1] !== undefined) {
       return { verdict: 'infected', threats: [found[1]] };
     }
-    const params = { connection: this._options.connection, op: 'scan' };
+    const params = {
+      connection: this._options.connection,
+      driver: this._options.driver,
+      op: 'scan',
+    };
     if (TOO_LARGE.test(answer)) {
       throw new ScanTooLargeError(params);
     }
@@ -141,7 +148,7 @@ export class ClamdClient {
    * after its size limit) never marks the connection down. An answer that came wins over a drop.
    */
   private _exchange(exchange: Exchange): Promise<string> {
-    const { connection, host, port, timeoutMs } = this._options;
+    const { connection, driver, host, port, timeoutMs } = this._options;
     const { op } = exchange;
     return new Promise<string>((resolve, reject) => {
       const socket = createConnection({ ...this._options.socket, host, port });
@@ -166,13 +173,13 @@ export class ClamdClient {
       const closed = (): unknown =>
         answer.length > 0
           ? undefined
-          : new ScannerSystemError({ connection, op, reason: 'closed-without-answer' });
+          : new ScannerSystemError({ connection, driver, op, reason: 'closed-without-answer' });
       if (timeoutMs > 0) {
         socket.setTimeout(timeoutMs, () => {
           settle(
             isConnected
-              ? new ScannerTimeoutError({ connection, op, timeoutMs })
-              : new ScannerUnavailableError({ connection, op, reason: 'connect-timeout' }),
+              ? new ScannerTimeoutError({ connection, driver, op, timeoutMs })
+              : new ScannerUnavailableError({ connection, driver, op, reason: 'connect-timeout' }),
           );
         });
       }
@@ -189,7 +196,7 @@ export class ClamdClient {
         if (answer.includes(0)) {
           settle(undefined);
         } else if (answer.length > MAX_ANSWER_BYTES) {
-          settle(new ScannerSystemError({ connection, op, reason: 'answer-too-long' }));
+          settle(new ScannerSystemError({ connection, driver, op, reason: 'answer-too-long' }));
         }
       });
       socket.on('end', () => {
@@ -203,7 +210,9 @@ export class ClamdClient {
           settle(undefined);
         } else {
           settle(
-            isConnected ? ScannerSystemError.from(e, { connection, op, reason: 'dropped' }) : e,
+            isConnected
+              ? ScannerSystemError.from(e, { connection, driver, op, reason: 'dropped' })
+              : e,
           );
         }
       });

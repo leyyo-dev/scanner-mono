@@ -53,7 +53,12 @@ export class ScannerHost {
       name: connection.name,
       open: () => connection.connect(),
       probe: () => connections.probe(connection),
-      unavailable: () => new ScannerUnavailableError({ connection: connection.name, op: 'down' }),
+      unavailable: () =>
+        new ScannerUnavailableError({
+          connection: connection.name,
+          driver: connection.tech,
+          op: 'down',
+        }),
       direction: connection.direction,
       isEager: connection.$leyyo.isEager(),
     };

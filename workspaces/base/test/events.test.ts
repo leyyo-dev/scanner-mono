@@ -52,6 +52,7 @@ describe('verdictOf', () => {
     assert.ok(verdict?.error instanceof ScannerSystemError);
     testMatch.same(verdict.error.params, {
       connection: 'main',
+      driver: 'memory',
       op: 'event',
       reason: 'UNSUPPORTED',
     });

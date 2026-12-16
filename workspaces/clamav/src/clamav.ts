@@ -86,6 +86,7 @@ export class ScannerClamav extends ScannerBase<ClamdClient, ScannerClamavOptions
     });
     const client = new ClamdClient({
       connection: this.name,
+      driver: this.tech,
       host: options.host,
       port: options.port ?? SCANNER_CLAMAV_DEFAULT_PORT,
       timeoutMs: this._limitOf('timeoutMs', options.timeoutMs, DEFAULT_TIMEOUT_MS, 0),
@@ -134,6 +135,7 @@ export class ScannerClamav extends ScannerBase<ClamdClient, ScannerClamavOptions
         `${option} of a ClamAV connection is a whole number of at least ${String(min)}`,
         {
           connection: this.name,
+          driver: this.tech,
           option,
           hint: 'timeoutMs is in milliseconds (0 for no limit); chunkBytes is the size of one chunk of INSTREAM, 1 or more.',
           fix: `Give ${option} a whole number of at least ${String(min)}, or leave it out for the default.`,

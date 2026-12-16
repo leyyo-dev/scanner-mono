@@ -230,6 +230,7 @@ export abstract class ScannerBase<
         'The native client exists once the connection is open',
         {
           connection: this.name,
+          driver: this.tech,
           hint: 'The client of the driver is made when the connection opens: at bootstrap when it is eager, else on its first scan, or by connect().',
           fix: 'Read native after the first scan of the connection, or await connection.connect() first; eager: true (or SCANNER_EAGER=true) opens it at bootstrap.',
         },
@@ -457,6 +458,7 @@ export abstract class ScannerBase<
     if (Array.isArray(given)) {
       throw new DeveloperError('leyyo.scanner.event-array', 'A scanner reads one event at a time', {
         connection: this.name,
+        driver: this.tech,
         count: given.length,
         hint: 'An Event Grid delivery (and a batch of other transports) holds an array of events; each of them is a verdict of its own.',
         fix: 'Loop over the array and pass each event: for (const e of events) await scanners.receive(e).',
@@ -475,7 +477,7 @@ export abstract class ScannerBase<
         `An event of the scanning service of ${this.tech} lacks what a verdict needs`,
         {
           connection: this.name,
-          tech: this.tech,
+          driver: this.tech,
           field: 'invalid' in read ? read.invalid : 'object',
           hint: "The event has the type of the service's verdict event but not its object or its result; it may have been changed on its way (an envelope left around it, a transform of the rule).",
           fix: 'Pass the event as the service sent it: the body of the SQS message (message.Body), one event of the Event Grid array, with no transform of the EventBridge rule.',
@@ -488,6 +490,7 @@ export abstract class ScannerBase<
         engine: this.name,
         error: new ScannerSystemError({
           connection: this.name,
+          driver: this.tech,
           op: 'event',
           reason: read.failure,
           ...(read.detail === undefined ? {} : { detail: read.detail }),
@@ -510,7 +513,7 @@ export abstract class ScannerBase<
       return e;
     }
     const cls = this.errorClassOf(e) ?? ScannerSystemError;
-    return cls.from(e, { connection: this.name, op });
+    return cls.from(e, { connection: this.name, driver: this.tech, op });
   }
 
   /**
@@ -564,7 +567,7 @@ export abstract class ScannerBase<
    */
   protected getOpenNative(op: string): N {
     if (this._native === undefined) {
-      throw new ScannerUnavailableError({ connection: this.name, op });
+      throw new ScannerUnavailableError({ connection: this.name, driver: this.tech, op });
     }
     return this._native;
   }
@@ -629,7 +632,12 @@ export abstract class ScannerBase<
       verdict === 'infected' ||
       (verdict === 'pending' && op === 'scan-object');
     if (!isKnown) {
-      throw new ScannerSystemError({ connection: this.name, op, reason: 'unknown-verdict' });
+      throw new ScannerSystemError({
+        connection: this.name,
+        driver: this.tech,
+        op,
+        reason: 'unknown-verdict',
+      });
     }
     return {
       verdict: verdict === 'infected' || threats.length > 0 ? 'infected' : finding.verdict,
@@ -660,7 +668,7 @@ export abstract class ScannerBase<
       `Scanner ${this.tech} does not support ${method}`,
       {
         connection: this.name,
-        tech: this.tech,
+        driver: this.tech,
         op,
         hint: 'A driver scans content (scan), gives the verdict of an object a scanning service watches (scanObject), reads the verdict events of that service (verdictOf), or several of them; canScan, canScanObject and canReadEvents tell which.',
         fix: `Use a driver that supports ${method}; scanners.scan, scanners.scanObject and scanners.receive pick the connections that support it.`,
@@ -704,6 +712,7 @@ export abstract class ScannerBase<
         'An object to scan has a bucket and a key',
         {
           connection: this.name,
+          driver: this.tech,
           hint: 'scanObject reads the verdict of one stored object: its bucket (or container), its key and, for a versioned storage, its version.',
           fix: "Pass { bucket: 'uploads', key: 'avatars/42.png' }, with version only when the storage keeps versions.",
         },
@@ -725,6 +734,7 @@ export abstract class ScannerBase<
         `${option} of scanObject is 0 or more`,
         {
           connection: this.name,
+          driver: this.tech,
           option,
           hint: 'waitMs is how long scanObject waits for a verdict, pollMs the time between two looks; both are milliseconds.',
           fix: `Give ${option} as a finite number of milliseconds, 0 or more, or leave it out.`,
@@ -749,6 +759,7 @@ export abstract class ScannerBase<
         'A scan takes bytes or an async iterable of bytes',
         {
           connection: this.name,
+          driver: this.tech,
           type: typeof source,
           hint: 'A scanner reads the content as bytes: a Buffer or Uint8Array, or a stream of them.',
           fix: 'Pass a Buffer, a Uint8Array or a Readable of bytes (fs.createReadStream(path)); encode a text first (Buffer.from(text)).',
@@ -774,6 +785,7 @@ export abstract class ScannerBase<
             'A stream to scan gives byte chunks',
             {
               connection: this.name,
+              driver: this.tech,
               type: typeof chunk,
               hint: 'A stream in text mode (an encoding set) gives strings; a scanner reads bytes.',
               fix: 'Read the stream without an encoding (fs.createReadStream(path), no { encoding }), or pass Buffer.from(text).',

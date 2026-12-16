@@ -108,6 +108,7 @@ describe('Defender Event Grid events', () => {
     assert.ok(verdict?.error instanceof ScannerSystemError);
     testMatch.same(verdict.error.params, {
       connection: 'main',
+      driver: 'azure',
       op: 'event',
       reason: 'Not Scanned',
       detail: 'SAM259206: Not scanned - blob exceeded the maximum allowed size of 50 GB.',
