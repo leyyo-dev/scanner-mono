@@ -71,8 +71,9 @@ export class ScannerHost {
   @OnShutdown()
   async close(): Promise<void> {
     connections.stop('scanner');
+    // A close builds nothing: a setup left without .attach() was never started.
     await Promise.all(
-      scanners.list().map(async (d) => {
+      scanners.$leyyo.attached().map(async (d) => {
         try {
           await d.close();
         } catch (e) {
