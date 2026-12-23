@@ -81,6 +81,10 @@ package's `src/namespace.ts` (`leyyo.scanner`, `leyyo.scanner.clamav`), never ty
   | `SCANNER_CLAMAV_HOST`, `SCANNER_CLAMAV_PORT`                                                                                     | `ly-clamav` (ClamAV 1.5, `33310`) |
   | `SCANNER_AWS_BUCKET`, `SCANNER_AWS_ENDPOINT`, `SCANNER_AWS_REGION`, `SCANNER_AWS_ACCESS_KEY_ID`, `SCANNER_AWS_SECRET_ACCESS_KEY` | `ly-minio` (`39000`)              |
   | `SCANNER_AZURE_CONNECTION_STRING`, `SCANNER_AZURE_CONTAINER`                                                                     | `ly-azurite` (`40000`)            |
+- A suite gated on a server's keys names what it runs against with `vitestKit.useRealRun(...)` of
+  `@leyyo/test`. A full run with the server keys and `LEYYO_REAL_RUNS=1`
+  (`LEYYO_REAL_RUNS=1 npm test`) records it in `docs/real-runs.json`; never record with a filter
+  (`-t`, one file), and never write a line by hand.
 - The cloud drivers have no scanning service locally: their server tests write the object and then
   the tag GuardDuty or Defender would write (MinIO keeps object tags, Azurite blob index tags).
 - The EICAR test string is built from two parts in the sources, so a scanner on the developer's

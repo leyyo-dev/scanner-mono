@@ -6,6 +6,7 @@ import { EICAR } from '@leyyo/scanner/testing';
 import { scannerSuite } from '@leyyo/scanner-testing';
 import { SCANNER_AWS_STATUS_TAG, ScannerAws } from '@leyyo/scanner-aws';
 import { s3 } from '@leyyo/scanner-aws/sdk';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // The shared driver tests against an S3 API, run when SCANNER_AWS_BUCKET is set (ly-minio of the
 // leyyo catalog: SCANNER_AWS_ENDPOINT=http://localhost:39000 with its keys); skipped otherwise
@@ -26,6 +27,21 @@ const options = {
 };
 
 describe.skipIf(bucket === undefined)('S3 with the GuardDuty tag', () => {
+  // An endpoint is the local stand-in (ly-minio); without one it is AWS itself.
+  vitestKit.useRealRun(
+    options.endpoint === undefined
+      ? {
+          package: '@leyyo/scanner-aws',
+          target: 'Amazon S3 with GuardDuty Malware Protection',
+          kind: 'account',
+        }
+      : {
+          package: '@leyyo/scanner-aws',
+          target:
+            'MinIO standing in for Amazon S3, the GuardDuty tag written by the test (pgsty/minio:RELEASE.2026-08-04T00-00-00Z)',
+          kind: 'emulator',
+        },
+  );
   const client = new s3.S3Client({
     region: options.region,
     ...(options.endpoint === undefined ? {} : { endpoint: options.endpoint, forcePathStyle: true }),

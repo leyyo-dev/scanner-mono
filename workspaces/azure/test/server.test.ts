@@ -6,6 +6,7 @@ import { EICAR } from '@leyyo/scanner/testing';
 import { scannerSuite } from '@leyyo/scanner-testing';
 import { SCANNER_AZURE_RESULT_TAG, ScannerAzure } from '@leyyo/scanner-azure';
 import { azure } from '@leyyo/scanner-azure/sdk';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // The shared driver tests against a Blob service, run when SCANNER_AZURE_CONNECTION_STRING is set
 // (ly-azurite of the leyyo catalog: its full connection string, BlobEndpoint
@@ -18,6 +19,21 @@ const container = env['container'] ?? 'leyyo-scanner-test';
 const decoder = new TextDecoder();
 
 describe.skipIf(connectionString === undefined)('Blob storage with the Defender tag', () => {
+  // The connection string of Azurite names its fixed account; any other is an Azure account.
+  vitestKit.useRealRun(
+    connectionString?.includes('devstoreaccount1') === true
+      ? {
+          package: '@leyyo/scanner-azure',
+          target:
+            'Azurite, the Defender tag written by the test (mcr.microsoft.com/azure-storage/azurite, Blob)',
+          kind: 'emulator',
+        }
+      : {
+          package: '@leyyo/scanner-azure',
+          target: 'Azure Blob Storage with Defender for Storage',
+          kind: 'account',
+        },
+  );
   // Made in the first hook: a describe that is skipped still runs its body.
   let service: azure.BlobServiceClient;
 
