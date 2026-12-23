@@ -7,10 +7,16 @@ import {
   type ConnectionSpec,
   OnBootstrap,
   OnShutdown,
+  OnReady,
+  OnVerify,
+  type HookCall,
 } from '@leyyo/core';
 import type { ScannerBase } from './base.ts';
 import { ScannerUnavailableError } from './scanner-unavailable.error.ts';
 import { scanners } from './pool.ts';
+
+/** The watch of the pool (`@leyyo/core`): tells of a late attach and keeps the work it began. */
+const watch = scanners.$leyyo.watch;
 
 // The pool with the methods the package uses itself.
 
@@ -21,8 +27,9 @@ const log = logger.named('leyyo.scanner.ScannerHost');
  * other on its first scan; all close at shutdown.
  * Every connection gets a non-critical health check, `scanner-<name>`, in `healthChecks` of
  * `@leyyo/core`, and `scannerMetrics` measures the scans through `metricFactory`; both report
- * once the application plugs in its infra package. Joins the application when the package is
- * imported; never call it yourself.
+ * once the application plugs in its infra package. A connection attached after `connect` ran
+ * (inside a bootstrap hook that runs after it, or while the application runs) joins the same way
+ * as it is attached. Joins the application when the package is imported; never call it yourself.
  */
 @Injectable()
 export class ScannerHost {
@@ -38,6 +45,9 @@ export class ScannerHost {
   async connect(): Promise<void> {
     scanners.$leyyo.verify();
     const list = scanners.list();
+    // From here on a connection joins as it is attached (record-39).
+    watch.begin();
+    watch.watch(this._startLate);
     // Read and checked at start, also for a connection that opens later.
     list.forEach((d) => d.$leyyo.options());
     const specs = list.map((d) => this._specOf(d));
@@ -46,8 +56,44 @@ export class ScannerHost {
     this._registerChecks();
   }
 
+  /**
+   * Waits for the connections attached after `connect` (inside a bootstrap or a ready hook): the
+   * config of each was read as it was attached, and an eager one opens then. A wrong config or an
+   * eager required connection that cannot open stops the start here, as in `connect`. Runs at
+   * `ready` and again at `verify`, after every ready hook; one attached later still opens on its
+   * first scan (an eager one at once, its failure logged as an error).
+   * @throws {ConfigLoadError} and the errors of an eager connection's open.
+   */
+  @OnReady()
+  @OnVerify()
+  async connectLate(call?: HookCall): Promise<void> {
+    // The start ends at `verify` (and on a direct call): a late one logs its failure from then on.
+    await watch.settle(call?.stage !== 'ready');
+  }
+
+  /**
+   * Brings a connection attached after `connect` into the lifecycle: known to `connections` at
+   * once, so its first scan opens it; its config read and an eager one opened in the
+   * background, waited for by `connectLate` during the start and logged as an error after it. A
+   * field, so the same function is watched once however often `connect` runs.
+   */
+  private readonly _startLate = (connection: ScannerBase): void => {
+    connections.register(this._specOf(connection, false));
+    this._registerChecks([connection]);
+    const starting = Promise.resolve().then(() => {
+      connection.$leyyo.options();
+      return connections.start(this._specOf(connection));
+    });
+    watch.late(starting, (e) => {
+      log.error('A scanner connection attached after the start failed', e, {
+        connection: connection.name,
+        driver: connection.tech,
+      });
+    });
+  };
+
   /** How `connections` opens a connection, and when (its direction, whether it is eager). */
-  private _specOf(connection: ScannerBase): ConnectionSpec {
+  private _specOf(connection: ScannerBase, isEager = connection.$leyyo.isEager()): ConnectionSpec {
     return {
       area: 'scanner',
       name: connection.name,
@@ -60,7 +106,7 @@ export class ScannerHost {
           op: 'down',
         }),
       direction: connection.direction,
-      isEager: connection.$leyyo.isEager(),
+      isEager,
     };
   }
 
@@ -70,6 +116,7 @@ export class ScannerHost {
    */
   @OnShutdown()
   async close(): Promise<void> {
+    watch.unwatch();
     connections.stop('scanner');
     // A close builds nothing: a setup left without .attach() was never started.
     await Promise.all(
@@ -84,8 +131,8 @@ export class ScannerHost {
   }
 
   /** A check per connection in `healthChecks` of `@leyyo/core`, once per process. */
-  private _registerChecks(): void {
-    for (const connection of scanners.list()) {
+  private _registerChecks(list: readonly ScannerBase[] = scanners.list()): void {
+    for (const connection of list) {
       const name = `scanner-${connection.name}`;
       if (!healthChecks.has(name)) {
         healthChecks.register({

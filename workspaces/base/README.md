@@ -184,6 +184,16 @@ and the cloud drivers re-export their SDK only from their `/sdk` entry.
 
 - The host still reads and checks the config of every connection at bootstrap: a missing or wrong
   key stops the start, opened or not.
+- A connection may be attached later than that: inside a bootstrap or a ready hook of the
+  application (a driver chosen by the config, loaded with `await import(...)`), or while the
+  application runs. `ScannerHost` takes it in as it is attached, nothing to declare: its first scan
+  opens it, it has its health check and closes at shutdown. During the start its config is checked
+  and an eager one opened before the application runs, so a wrong key or an unreachable server still
+  stops the start (the `ready` or `verify` hook `ScannerHost.connectLate`); while the application
+  runs such a failure is logged as an error and the scan fails (scanner-t126 … scanner-t128).
+  `@OnBootstrap({ before: [ScannerHost] })` is not needed for it (it works too). The module of
+  `@leyyo/scanner` (or a driver) must be imported before `lifecycle.start()`, as for every class
+  with hooks: a host first loaded by an `import()` inside a hook never joins the start.
 - Concurrent first scans share one open. One whose open fails fails with the mapped error
   (`op: 'connect'`), never with `clean`, and the next scan tries again (scanner-t110); an optional
   connection is marked down and tried again in the background.
