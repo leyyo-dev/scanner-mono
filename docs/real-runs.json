@@ -1,0 +1,28 @@
+{
+  "runs": [
+    {
+      "package": "@leyyo/scanner-clamav",
+      "target": "ClamAV 1.5 (clamav/clamav-debian:1.5)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 6
+    },
+    {
+      "package": "@leyyo/scanner-aws",
+      "target": "MinIO standing in for Amazon S3, the GuardDuty tag written by the test (pgsty/minio:RELEASE.2026-08-04T00-00-00Z)",
+      "kind": "emulator",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 6
+    },
+    {
+      "package": "@leyyo/scanner-azure",
+      "target": "Azurite, the Defender tag written by the test (mcr.microsoft.com/azure-storage/azurite, Blob)",
+      "kind": "emulator",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 6
+    }
+  ]
+}
