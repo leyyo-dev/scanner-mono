@@ -10,7 +10,7 @@ interface InjectScannerOptions {
 }
 
 const injectScannerDef = builtin(FQN.of('InjectScanner'), () =>
-  registry.define<InjectScannerOptions>({
+  registry.define<InjectScannerOptions, 'accessor'>({
     fqn: FQN.of('InjectScanner'),
     targets: ['accessor'],
     category: 'di',
