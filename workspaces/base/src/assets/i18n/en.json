@@ -3,7 +3,7 @@
     "ScannerUnavailableError": "Scanner {{connection}} is unavailable ({{op}})",
     "ScannerTimeoutError": "Scanner {{connection}} did not answer in time ({{op}})",
     "ScannerQuotaError": "Scanner {{connection}} refused the scan: a limit was reached ({{op}})",
-    "ScanTooLargeError": "The content is too large for scanner {{connection}} ({{op}})",
+    "ScanTooLargeError": "The content is too large for the {{connection}} scanner ({{op}})",
     "ScannerSystemError": "Scanner {{connection}} failed ({{op}})",
     "IsVirusFree": "Must be free of viruses",
     "IsVirusFree#infected": "Contains a virus",

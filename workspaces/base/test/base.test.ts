@@ -3,13 +3,16 @@ import { strict as assert } from 'node:assert';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { connections } from '@leyyo/core';
+import { connections, errorTexts } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   ScannerHost,
+  ScannerQuotaError,
   scanners,
   ScannerSystemError,
+  ScannerTimeoutError,
   ScannerUnavailableError,
+  ScanTooLargeError,
   type ScanFinding,
 } from '@leyyo/scanner';
 import { FakeScanner, fakeLibraryError, streamOf } from './fake.ts';
@@ -113,6 +116,49 @@ describe('scan', () => {
     assert.equal(connections.find('scanner', 'up')?.isUp, true);
     assert.equal(await scanner.scan(new Uint8Array([1])).then((r) => r.verdict), 'clean');
     await host.close();
+  });
+
+  test('[scanner-t129] a failed scan answers a caller with no connection, driver or raw reply, while the service reads them', async () => {
+    const scanner = await opened('uploads');
+    scanner.native.next = fakeLibraryError('timeout', 'slow');
+    const slow = await testTool.rejectionOf(scanner.scan(new Uint8Array([1])));
+    assert.ok(slow instanceof ScannerTimeoutError);
+    testMatch.like(slow.params, { connection: 'uploads', driver: scanner.tech, op: 'scan' });
+    assert.ok(slow.message.includes('uploads'));
+    const json = slow.toPublicJSON();
+    assert.deepEqual(json.params, { op: 'scan' });
+    assert.equal(json.message, 'Scanner did not answer in time (scan)');
+    assert.equal(errorTexts.localize(slow), json.message);
+    // As clamd's client builds it for content past StreamMaxLength (413).
+    const large = new ScanTooLargeError({ connection: 'uploads', driver: 'clamav', op: 'scan' });
+    assert.equal(large.toPublicJSON().message, 'The content is too large for the scanner (scan)');
+    assert.equal(errorTexts.localize(large), large.toPublicJSON().message);
+  });
+
+  test('[scanner-t130] every error class of the package keeps the connection, the driver and the raw reply out of an answer', () => {
+    const params = {
+      connection: 'main',
+      driver: 'clamav',
+      answer: 'INSTREAM size limit exceeded. ERROR',
+      op: 'scan',
+      reason: 'unexpected-answer',
+    };
+    for (const cls of [
+      ScannerQuotaError,
+      ScannerSystemError,
+      ScannerTimeoutError,
+      ScannerUnavailableError,
+      ScanTooLargeError,
+    ]) {
+      const error = new cls(params);
+      assert.deepEqual(
+        error.toPublicJSON().params,
+        { op: 'scan', reason: 'unexpected-answer' },
+        cls.name,
+      );
+      assert.equal(error.params['connection'], 'main', cls.name);
+      assert.equal(error.params['answer'], params.answer, cls.name);
+    }
   });
 });
 
