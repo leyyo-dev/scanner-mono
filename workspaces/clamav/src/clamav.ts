@@ -19,6 +19,9 @@ import {
 /** How long clamd may stay silent by default: 120 seconds, clamd's own `ReadTimeout`. */
 const DEFAULT_TIMEOUT_MS = 120_000;
 
+/** How long the TCP connect may take by default: 10 seconds. */
+const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
+
 /** The largest chunk of `INSTREAM` by default: 64 KiB. */
 const DEFAULT_CHUNK_BYTES = 64 * 1024;
 
@@ -89,6 +92,12 @@ export class ScannerClamav extends ScannerBase<ClamdClient, ScannerClamavOptions
       driver: this.tech,
       host: options.host,
       port: options.port ?? SCANNER_CLAMAV_DEFAULT_PORT,
+      connectTimeoutMs: this._limitOf(
+        'connectTimeoutMs',
+        options.connectTimeoutMs,
+        DEFAULT_CONNECT_TIMEOUT_MS,
+        0,
+      ),
       timeoutMs: this._limitOf('timeoutMs', options.timeoutMs, DEFAULT_TIMEOUT_MS, 0),
       chunkBytes: this._limitOf('chunkBytes', options.chunkBytes, DEFAULT_CHUNK_BYTES, 1),
       socket: this.library as ScannerClamavNative | undefined,
@@ -137,7 +146,7 @@ export class ScannerClamav extends ScannerBase<ClamdClient, ScannerClamavOptions
           connection: this.name,
           driver: this.tech,
           option,
-          hint: 'timeoutMs is in milliseconds (0 for no limit); chunkBytes is the size of one chunk of INSTREAM, 1 or more.',
+          hint: 'connectTimeoutMs and timeoutMs are in milliseconds (0 for no limit); chunkBytes is the size of one chunk of INSTREAM, 1 or more.',
           fix: `Give ${option} a whole number of at least ${String(min)}, or leave it out for the default.`,
         },
       );

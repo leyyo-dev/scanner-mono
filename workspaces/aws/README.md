@@ -109,6 +109,25 @@ objects would. Every exception is warned about once and listed in the health out
 
 The values are those of the
 [GuardDuty documentation](https://docs.aws.amazon.com/guardduty/latest/ug/monitoring-malware-protection-s3-scans-gdu.html).
+The tag is only as trustworthy as the rights to write it: whoever uploads with
+`GuardDutyMalwareScanStatus: NO_THREATS_FOUND` set on the object gets `clean` until GuardDuty has
+scanned it. So nobody but GuardDuty may write it: never give an uploader `s3:PutObjectTagging`, sign
+no upload that leaves `x-amz-tagging` open, and deny the tag key in the policy of the bucket:
+
+```json
+{
+  "Sid": "OnlyGuardDutyWritesTheScanStatus",
+  "Effect": "Deny",
+  "Principal": "*",
+  "Action": ["s3:PutObjectTagging", "s3:PutObjectVersionTagging", "s3:PutObject"],
+  "Resource": "arn:aws:s3:::uploads/*",
+  "Condition": {
+    "ForAnyValue:StringEquals": { "s3:RequestObjectTagKeys": "GuardDutyMalwareScanStatus" },
+    "ArnNotEquals": { "aws:PrincipalArn": "arn:aws:iam::111122223333:role/guardduty-malware-scan" }
+  }
+}
+```
+
 A skipped or failed scan is never clean (scanner-t60, scanner-t95). GuardDuty's names of the threats
 are in its finding and in its EventBridge event, which the driver reads too (next section).
 

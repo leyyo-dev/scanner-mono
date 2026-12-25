@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.23 (2026-12-25)
+
+scanner: only tags of the scanner count; time limits of the scans
+
 ## 2.0.20 (2026-12-23)
 
 a source attached after the start is opened, health-checked and closed (record-39)

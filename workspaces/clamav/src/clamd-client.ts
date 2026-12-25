@@ -33,6 +33,7 @@ export interface ClamdClientOptions {
   readonly host: string;
   readonly port: number;
   /** How long clamd may stay silent; `0` for no limit. */
+  readonly connectTimeoutMs: number;
   readonly timeoutMs: number;
   /** The largest chunk of `INSTREAM`. */
   readonly chunkBytes: number;
@@ -148,7 +149,7 @@ export class ClamdClient {
    * after its size limit) never marks the connection down. An answer that came wins over a drop.
    */
   private _exchange(exchange: Exchange): Promise<string> {
-    const { connection, driver, host, port, timeoutMs } = this._options;
+    const { connection, driver, host, port, connectTimeoutMs, timeoutMs } = this._options;
     const { op } = exchange;
     return new Promise<string>((resolve, reject) => {
       const socket = createConnection({ ...this._options.socket, host, port });
@@ -174,17 +175,19 @@ export class ClamdClient {
         answer.length > 0
           ? undefined
           : new ScannerSystemError({ connection, driver, op, reason: 'closed-without-answer' });
-      if (timeoutMs > 0) {
-        socket.setTimeout(timeoutMs, () => {
-          settle(
-            isConnected
-              ? new ScannerTimeoutError({ connection, driver, op, timeoutMs })
-              : new ScannerUnavailableError({ connection, driver, op, reason: 'connect-timeout' }),
-          );
-        });
-      }
+      // Node's own timer: how long the socket may be silent, from its creation on.
+      socket.setTimeout(connectTimeoutMs);
+      // Listened to on its own: `setTimeout(0, listener)` would drop the listener for good.
+      socket.on('timeout', () => {
+        settle(
+          isConnected
+            ? new ScannerTimeoutError({ connection, driver, op, timeoutMs })
+            : new ScannerUnavailableError({ connection, driver, op, reason: 'connect-timeout' }),
+        );
+      });
       socket.on('connect', () => {
         isConnected = true;
+        socket.setTimeout(timeoutMs);
         exchange
           .send(socket, () => isSettled)
           .catch((e: unknown) => {

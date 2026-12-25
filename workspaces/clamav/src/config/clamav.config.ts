@@ -33,7 +33,13 @@ export interface ScannerClamavOptions extends ScannerOptions {
    */
   readonly insecure?: TransportInsecure | undefined;
   /**
-   * How long clamd may stay silent: while connecting, while it reads the content, and between the
+   * How long opening the TCP connection may take, for every scan and health check; 10 seconds when
+   * missing, `0` leaves it to the operating system. Its own limit, so an address nothing answers
+   * on never holds an upload as long as a slow scan may.
+   */
+  readonly connectTimeoutMs?: number | undefined;
+  /**
+   * How long clamd may stay silent once connected: while it reads the content, and between the
    * last byte and its answer; 120 seconds when missing (clamd's own `ReadTimeout`), `0` for no
    * limit.
    */
@@ -67,6 +73,9 @@ export class ScannerClamavConfig implements ScannerClamavOptions {
   @Field(TransportInsecureConfig)
   @Sealed()
   insecure!: TransportInsecureConfig;
+  /** `SCANNER_CLAMAV_CONNECT_TIMEOUT_MS`: how long the TCP connect may take; 10 s when missing. */
+  @Field('leyyo.core.Integer | undefined')
+  connectTimeoutMs: number | undefined;
   /** `SCANNER_CLAMAV_TIMEOUT_MS`: how long clamd may stay silent; 120 s when missing, `0` for no limit. */
   @Field('leyyo.core.Integer | undefined')
   timeoutMs: number | undefined;

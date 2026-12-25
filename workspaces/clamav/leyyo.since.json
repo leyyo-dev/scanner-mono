@@ -1,6 +1,7 @@
 {
   "leyyo.scanner.clamav.ScannerClamavConfig": "2.0.0",
   "leyyo.scanner.clamav.ScannerClamavConfig.chunkBytes": "2.0.0",
+  "leyyo.scanner.clamav.ScannerClamavConfig.connectTimeoutMs": "2.0.0",
   "leyyo.scanner.clamav.ScannerClamavConfig.eager": "2.0.0",
   "leyyo.scanner.clamav.ScannerClamavConfig.host": "2.0.0",
   "leyyo.scanner.clamav.ScannerClamavConfig.insecure": "2.0.0",

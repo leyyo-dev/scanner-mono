@@ -156,6 +156,35 @@ describe('scans against a fake clamd', () => {
     transportPolicy.$testReset();
   });
 
+  test('[scanner-t132] an address nothing answers on fails within connectTimeoutMs, and a slow scan is not cut by it', async () => {
+    // 192.0.2.1 is of TEST-NET-1: no host has it, so the connect hangs or is refused by the network.
+    const scanner = ScannerClamav.create('hole')
+      .configure({
+        host: '192.0.2.1',
+        connectTimeoutMs: 100,
+        timeoutMs: 60_000,
+        insecure: { reason: 'an address without a host under test' },
+      })
+      .attach();
+    const startedAt = Date.now();
+    await assert.rejects(scanner.connect(), ScannerUnavailableError);
+    assert.ok(Date.now() - startedAt < 2000);
+    transportPolicy.$testReset();
+    const slow = await opened({ connectTimeoutMs: 100, timeoutMs: 400 });
+    clamd.behaviour = { isSilent: true };
+    const scanAt = Date.now();
+    await assert.rejects(slow.scan(bytesOf('x')), ScannerTimeoutError);
+    assert.ok(Date.now() - scanAt >= 390);
+    await slow.close();
+  });
+
+  test('[scanner-t133] connectTimeoutMs 0 lifts the limit of the connect only, a silent scan still ends', async () => {
+    const scanner = await opened({ connectTimeoutMs: 0, timeoutMs: 100 });
+    clamd.behaviour = { isSilent: true };
+    await assert.rejects(scanner.scan(bytesOf('x')), ScannerTimeoutError);
+    await scanner.close();
+  });
+
   test('[scanner-t35] a clamd that does not answer in time is ScannerTimeoutError, never clean', async () => {
     const scanner = await opened({ timeoutMs: 100 });
     clamd.behaviour = { isSilent: true };

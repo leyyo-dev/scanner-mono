@@ -97,7 +97,7 @@ export class ScannerHost {
     return {
       area: 'scanner',
       name: connection.name,
-      open: () => connection.connect(),
+      open: (signal?: AbortSignal) => connection.connect(signal),
       probe: () => connections.probe(connection),
       unavailable: () =>
         new ScannerUnavailableError({

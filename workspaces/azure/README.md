@@ -112,7 +112,9 @@ and listed in the health output (`transport-exceptions`).
 
 The values are compared without case; they are those of the
 [Defender documentation](https://learn.microsoft.com/en-us/azure/defender-for-cloud/introduction-malware-scanning).
-Index tags are not tamper-proof: whoever may write tags on the account may write a clean verdict.
+Index tags are not tamper-proof: whoever may write tags on the account may write a clean verdict, so
+the SAS of an upload never carries the tags permission (`t`) and an uploader's role never
+`.../blobs/tags/write`.
 Defender's names of the threats are in its alert and its Event Grid event, which the driver reads
 too (next section).
 

@@ -3,6 +3,7 @@ import {
   config,
   connections,
   DeveloperError,
+  logger,
   networkErrors,
   sourceHookTool,
   sourceSettings,
@@ -29,6 +30,8 @@ import type {
   ScanResult,
   ScanSource,
 } from './types.ts';
+
+const log = logger.named('leyyo.scanner.ScannerBase');
 
 /** One of the error classes of the package. */
 export type ScannerErrorClass =
@@ -269,15 +272,18 @@ export abstract class ScannerBase<
    * first scan does, after the config is loaded. Does nothing when it is open; a call while one
    * opens waits for that one.
    * @throws {ScannerUnavailableError} and the other error classes, mapped from the driver's error.
+   * @param signal aborts the open (the deadline of a shared first open, `CONNECTIONS_OPEN_TIMEOUT_MS`
+   * of `@leyyo/core`): it fails at once, so the next call opens again, and a client that opens
+   * anyway is closed.
    */
-  async connect(): Promise<void> {
+  async connect(signal?: AbortSignal): Promise<void> {
     if (this._native !== undefined) {
       return;
     }
     // A missing or wrong config is the config's error, never one of the scanner.
     this.resolved();
     // One open at a time: concurrent calls share it, so the driver never opens two clients.
-    const connecting = (this._scannerConnecting ??= this._scannerConnect());
+    const connecting = (this._scannerConnecting ??= this._scannerConnect(signal));
     try {
       await connecting;
     } finally {
@@ -287,10 +293,54 @@ export abstract class ScannerBase<
     }
   }
 
-  /** Opens the client and reports it; the work of one `connect`, however many wait for it. */
-  private async _scannerConnect(): Promise<void> {
+  /**
+   * Opens the client, or fails as soon as `signal` aborts; a client that still opens after that is
+   * closed when it arrives.
+   */
+  private async _openWithin(signal: AbortSignal | undefined): Promise<N> {
+    if (signal === undefined) {
+      return this.open();
+    }
+    const params = { connection: this.name, driver: this.tech, op: 'connect', reason: 'aborted' };
+    if (signal.aborted) {
+      throw new ScannerUnavailableError(params);
+    }
+    const aborted = Promise.withResolvers<never>();
+    const state = { isAborted: false };
+    const onAbort = (): void => {
+      state.isAborted = true;
+      aborted.reject(new ScannerUnavailableError(params));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    const opening = (async () => this.open())();
     try {
-      this._native = await this.open();
+      return await Promise.race([opening, aborted.promise]);
+    } catch (e) {
+      if (state.isAborted) {
+        // An open that fails late opened nothing; a client that fails to close is logged.
+        void opening.then(
+          (late) =>
+            Promise.resolve()
+              .then(() => this.shut(late))
+              .catch((f: unknown) => {
+                log.warn('a client that opened after its open was aborted failed to close', f, {
+                  connection: this.name,
+                  driver: this.tech,
+                });
+              }),
+          () => undefined,
+        );
+      }
+      throw e;
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
+
+  /** Opens the client and reports it; the work of one `connect`, however many wait for it. */
+  private async _scannerConnect(signal: AbortSignal | undefined): Promise<void> {
+    try {
+      this._native = await this._openWithin(signal);
     } catch (e) {
       throw this.mapError(e, 'connect');
     }

@@ -48,17 +48,18 @@ ScannerClamav.named('spare')
 ```
 
 `.configure(...)` takes `host` (required), `port` (`3310` when missing), `insecure` (the exception
-from the transport policy, `{ reason }`; see below), `timeoutMs` and `chunkBytes`. `.native(...)` takes Node's socket options (`family`, `localAddress`, `localPort`,
+from the transport policy, `{ reason }`; see below), `connectTimeoutMs`, `timeoutMs` and `chunkBytes`. `.native(...)` takes Node's socket options (`family`, `localAddress`, `localPort`,
 `lookup`, `noDelay`, `keepAlive`, `keepAliveInitialDelay`, `autoSelectFamily`); the host and the
 port are the options'.
 
-| Key                              | Field             | Default | Changes while running              |
-| -------------------------------- | ----------------- | ------- | ---------------------------------- |
-| `SCANNER_CLAMAV_HOST`            | `host`            | none    | never (sealed)                     |
-| `SCANNER_CLAMAV_PORT`            | `port`            | `3310`  | never (sealed)                     |
-| `SCANNER_CLAMAV_INSECURE_REASON` | `insecure.reason` | none    | never (sealed)                     |
-| `SCANNER_CLAMAV_TIMEOUT_MS`      | `timeoutMs`       | 120000  | a tuning field; applies on restart |
-| `SCANNER_CLAMAV_CHUNK_BYTES`     | `chunkBytes`      | 65536   | a tuning field; applies on restart |
+| Key                                 | Field              | Default | Changes while running              |
+| ----------------------------------- | ------------------ | ------- | ---------------------------------- |
+| `SCANNER_CLAMAV_HOST`               | `host`             | none    | never (sealed)                     |
+| `SCANNER_CLAMAV_PORT`               | `port`             | `3310`  | never (sealed)                     |
+| `SCANNER_CLAMAV_INSECURE_REASON`    | `insecure.reason`  | none    | never (sealed)                     |
+| `SCANNER_CLAMAV_CONNECT_TIMEOUT_MS` | `connectTimeoutMs` | 10000   | a tuning field; applies on restart |
+| `SCANNER_CLAMAV_TIMEOUT_MS`         | `timeoutMs`        | 120000  | a tuning field; applies on restart |
+| `SCANNER_CLAMAV_CHUNK_BYTES`        | `chunkBytes`       | 65536   | a tuning field; applies on restart |
 
 A connection named `uploads` reads `SCANNER_CLAMAV_UPLOADS_*`. clamd has no authentication: keep
 its port inside the cluster, never published.
@@ -94,13 +95,13 @@ warned about once and listed in the health output (`transport-exceptions`).
 
 ## Errors
 
-| What happened                                                        | Error                     |
-| -------------------------------------------------------------------- | ------------------------- |
-| refused, unknown host, unreachable, no connect within `timeoutMs`    | `ScannerUnavailableError` |
-| connected, then silent longer than `timeoutMs`                       | `ScannerTimeoutError`     |
-| `INSTREAM size limit exceeded` (past clamd's `StreamMaxLength`)      | `ScanTooLargeError`       |
-| another answer, or the connection dropped or closed before an answer | `ScannerSystemError`      |
-| the caller's stream failed                                           | its own error, as it is   |
+| What happened                                                            | Error                     |
+| ------------------------------------------------------------------------ | ------------------------- |
+| refused, unknown host, unreachable, no connect within `connectTimeoutMs` | `ScannerUnavailableError` |
+| connected, then silent longer than `timeoutMs`                           | `ScannerTimeoutError`     |
+| `INSTREAM size limit exceeded` (past clamd's `StreamMaxLength`)          | `ScanTooLargeError`       |
+| another answer, or the connection dropped or closed before an answer     | `ScannerSystemError`      |
+| the caller's stream failed                                               | its own error, as it is   |
 
 None of them answers `clean`. A connection that drops while the content is sent is a
 `ScannerSystemError`, not `ScannerUnavailableError`: clamd closes the connection when the content
@@ -108,7 +109,10 @@ passes its limit, so such a drop does not mark the connection down; a clamd that
 refuses the next scan. The content never goes into a log or an error; `ScannerSystemError` carries
 clamd's answer (`answer`), which never holds content (scanner-t36, scanner-t125).
 
-`timeoutMs` is how long clamd may stay silent (Node's socket timeout): while connecting, while it
+**Behaviour change (2026-12-25):** `connectTimeoutMs` limits the TCP connect alone (10 s by default);
+before, an address nothing answers on held every scan for the whole `timeoutMs`.
+
+`timeoutMs` is how long clamd may stay silent (Node's socket timeout): while it
 reads the content and between the last byte and its answer. Its default, 120 seconds, is clamd's
 own `ReadTimeout`; `0` turns it off. A slow stream of the caller counts as silence too.
 

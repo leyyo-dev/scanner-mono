@@ -101,3 +101,33 @@ describe('a scanner connection opened on its first scan', () => {
     }
   });
 });
+
+describe('an aborted open', () => {
+  test('[scanner-t131] an open its caller aborts fails at once, so the next connect opens again; the late client is closed', async () => {
+    const db = FakeScanner.create('aborted').configure({}).attach();
+    let release = (): void => undefined;
+    db.openGate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const controller = new AbortController();
+    const connecting = db.connect(controller.signal);
+    // The open is on its way.
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    controller.abort();
+    await assert.rejects(connecting, ScannerUnavailableError);
+    db.openGate = undefined;
+    // Aborted before it begins: nothing is opened.
+    await assert.rejects(db.connect(controller.signal), ScannerUnavailableError);
+    assert.equal(db.openedClients.length, 0);
+    await db.connect(new AbortController().signal);
+    const live = db.native;
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(db.native, live);
+    testMatch.same(
+      db.openedClients.map((c) => c.calls.includes('shut')),
+      [false, true],
+    );
+    await db.close();
+  });
+});
