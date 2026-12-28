@@ -8,7 +8,7 @@ import {
 } from '@leyyo/core';
 import { awsCredentials, type AwsCredentialsOptions } from '@leyyo/cloud-aws';
 import type { ScannerOptions } from '@leyyo/scanner';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `ScannerAwsConfig`, its token in `.configure(...)`. */
 export const SCANNER_AWS_CONFIG = FQN.of('ScannerAwsConfig');

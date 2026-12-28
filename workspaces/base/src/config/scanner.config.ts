@@ -1,7 +1,8 @@
 import { Config, Field } from '@leyyo/core';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `ScannerConfig`. */
-export const SCANNER_CONFIG = 'leyyo.scanner.ScannerConfig';
+export const SCANNER_CONFIG = FQN.of('ScannerConfig');
 
 /**
  * The settings of every scanner connection of the process, `SCANNER_*`: operations force the open

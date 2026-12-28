@@ -40,7 +40,7 @@ in `workspaces/base`; every driver is `@leyyo/scanner-{role}` in `workspaces/{ro
 
 English, JSDoc on every export, `.ts` extensions in relative imports, `import type`, full
 strictness, no `any`, standard TC39 decorators, `@leyyo/core` imported first. FQNs come from each
-package's `src/namespace.ts` (`leyyo.scanner`, `leyyo.scanner.clamav`), never typed by hand:
+package's `src/leyyo/namespace.ts` (`leyyo.scanner`, `leyyo.scanner.clamav`), never typed by hand:
 `@ErrorDef(FQN, { ... })` adds the class name, `FQN.of('X')` names anything else.
 
 - Fail closed: no code path answers `clean` without a scanner's verdict. A driver's `inspect`
@@ -55,7 +55,7 @@ package's `src/namespace.ts` (`leyyo.scanner`, `leyyo.scanner.clamav`), never ty
   `healthChecks` of `@leyyo/core`; `scannerMetrics` creates `scanner_scans_total{connection, result}`
   and `scanner_scan_duration_seconds{connection}` through `metricFactory` at their first use,
   measured in the base for every driver.
-- Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
+- Every package registers itself with `packageGuard` in `src/leyyo/guard.ts`, the first import of its
   `index.ts`. Error, validator and literal texts live in `workspaces/base/src/assets/i18n/en.json`
   (the leyyo `txt` rule); a test checks them.
 

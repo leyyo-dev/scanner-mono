@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/scanner-clamav",
-  "version": "2.0.18",
+  "version": "2.0.19",
   "description": "The ClamAV driver of the Leyyo scanners: scans content with clamd over its TCP protocol (INSTREAM), with Node.js only",
   "keywords": [
     "leyyo",
@@ -57,11 +57,11 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.147",
+    "@leyyo/core": "^2.0.317",
     "@leyyo/scanner": "^2.0.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.147",
+    "@leyyo/core": "^2.0.317",
     "@leyyo/scanner": "*",
     "@leyyo/scanner-testing": "*",
     "@leyyo/test": "^2.0.27"

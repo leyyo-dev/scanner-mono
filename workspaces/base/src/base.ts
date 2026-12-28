@@ -30,8 +30,9 @@ import type {
   ScanResult,
   ScanSource,
 } from './types.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-const log = logger.named('leyyo.scanner.ScannerBase');
+const log = logger.named(FQN.of('ScannerBase'));
 
 /** One of the error classes of the package. */
 export type ScannerErrorClass =

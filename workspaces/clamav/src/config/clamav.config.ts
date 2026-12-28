@@ -7,7 +7,7 @@ import {
   type TransportInsecure,
 } from '@leyyo/core';
 import type { ScannerOptions } from '@leyyo/scanner';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `ScannerClamavConfig`, its token in `.configure(...)`. */
 export const SCANNER_CLAMAV_CONFIG = FQN.of('ScannerClamavConfig');

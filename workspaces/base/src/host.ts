@@ -14,13 +14,14 @@ import {
 import type { ScannerBase } from './base.ts';
 import { ScannerUnavailableError } from './scanner-unavailable.error.ts';
 import { scanners } from './pool.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** The watch of the pool (`@leyyo/core`): tells of a late attach and keeps the work it began. */
 const watch = scanners.$leyyo.watch;
 
 // The pool with the methods the package uses itself.
 
-const log = logger.named('leyyo.scanner.ScannerHost');
+const log = logger.named(FQN.of('ScannerHost'));
 
 /**
  * Puts the scanner connections into the lifecycle: an eager connection opens at bootstrap, any

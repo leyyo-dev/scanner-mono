@@ -1,6 +1,6 @@
 import { builtin, connections, registry } from '@leyyo/core';
 import type { ScannerBase } from './base.ts';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 import { scanners, type ScannerBaseClass } from './pool.ts';
 
 /** What `@InjectScanner` was given. */

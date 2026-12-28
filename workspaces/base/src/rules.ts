@@ -1,5 +1,5 @@
 import { defineValidator, type ErrorParams } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 import { ScanVerdictItems } from './scan-verdict.ts';
 import type { ScanResult } from './types.ts';
 

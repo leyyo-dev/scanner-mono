@@ -10,7 +10,7 @@ import {
 } from '@leyyo/core';
 import { azureCredentials, type AzureCredentialsOptions } from '@leyyo/cloud-azure';
 import type { ScannerOptions } from '@leyyo/scanner';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `ScannerAzureConfig`, its token in `.configure(...)`. */
 export const SCANNER_AZURE_CONFIG = FQN.of('ScannerAzureConfig');
