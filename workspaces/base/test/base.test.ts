@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { connections, errorTexts } from '@leyyo/core';
+import { connections, errorI18n } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   ScannerHost,
@@ -128,11 +128,11 @@ describe('scan', () => {
     const json = slow.toPublicJSON();
     assert.deepEqual(json.params, { op: 'scan' });
     assert.equal(json.message, 'Scanner did not answer in time (scan)');
-    assert.equal(errorTexts.localize(slow), json.message);
+    assert.equal(errorI18n.localize(slow), json.message);
     // As clamd's client builds it for content past StreamMaxLength (413).
     const large = new ScanTooLargeError({ connection: 'uploads', driver: 'clamav', op: 'scan' });
     assert.equal(large.toPublicJSON().message, 'The content is too large for the scanner (scan)');
-    assert.equal(errorTexts.localize(large), large.toPublicJSON().message);
+    assert.equal(errorI18n.localize(large), large.toPublicJSON().message);
   });
 
   test('[scanner-t130] every error class of the package keeps the connection, the driver and the raw reply out of an answer', () => {
