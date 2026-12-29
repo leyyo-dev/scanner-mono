@@ -16,6 +16,8 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+_Common interfaces and providers for scanning files for malware._
+
 🟩 leyyo
 🟩 monorepo
 
