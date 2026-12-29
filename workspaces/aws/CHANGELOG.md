@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.23 (2026-12-29)
+
+docs: transport-exceptions is a health check of the core
+
 ## 2.0.22 (2026-12-28)
 
 leyyo build and leyyo extract in place of the build chain and leyyo gen (cli-1087)

@@ -76,7 +76,8 @@ the exception with its reason, `.configure({ host, insecure: { reason: 'clamd be
 or `SCANNER_CLAMAV_INSECURE_REASON`, or trust the network once for the deployment
 (`TRANSPORT_TRUSTED_HOSTS` with `TRANSPORT_TRUSTED_REASON`, e.g. `*.svc.cluster.local` behind a
 service mesh doing mTLS). The reason is required in `staging` and `production`; every exception is
-warned about once and listed in the health output (`transport-exceptions`).
+warned about once and listed in the health output (`transport-exceptions`, a health check of
+`@leyyo/core`'s transport policy, not one of this package).
 
 ## How it scans
 

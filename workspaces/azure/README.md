@@ -96,7 +96,7 @@ The account's blob endpoint (of `url`, or of the connection string: its `BlobEnd
 environment, unless the connection has an exception with its reason, `insecure: { reason }` or
 `SCANNER_AZURE_INSECURE_REASON` (required in `staging` and `production`), or its host is in the
 trusted network of the deployment (`TRANSPORT_TRUSTED_HOSTS`). Every exception is warned about once
-and listed in the health output (`transport-exceptions`).
+and listed in the health output (`transport-exceptions`, a health check of `@leyyo/core`, not one of this package).
 
 ## The verdict
 
